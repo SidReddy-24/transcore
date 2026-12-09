@@ -81,6 +81,15 @@
   #banner { margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; background: var(--fault-bg);
             color: var(--fault); font-weight: 600; }
   .actions button.del { color: var(--fault); }
+  .inline { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .program-box { max-height:48vh; overflow:auto; border:1px solid var(--rule); border-radius:5px; }
+  .programs { min-width:900px; font-size:13px; }
+  .programs th,.programs td { padding:7px; }
+  .programs input,.programs select { width:100%; min-width:78px; font:inherit; padding:5px; }
+  dialog#dlg { width:min(1100px,96vw); max-height:92vh; overflow:auto; }
+  .source-fields { display:grid; grid-template-columns:1fr 1fr auto; gap:10px; align-items:end; }
+  .source-fields label { display:grid; gap:4px; font-weight:600; }
+  .source-fields input { font:inherit; padding:8px; }
   footer { margin-top: 14px; color: var(--muted); font-size: 13px; }
   @media (prefers-reduced-motion: no-preference) { .meter span { transition: width .4s ease; } }
 </style>
@@ -90,9 +99,9 @@
   <h1>TransCore</h1>
   <div class="counts" id="counts" aria-live="polite"></div>
   <div style="display:flex;gap:8px">
-    <button id="addBtn" class="primary">Add channel</button>
-    <button id="startAll">Start all channels</button>
-    <button id="stopAll">Stop all channels</button>
+    <button id="addBtn" class="primary">Add input / programs</button>
+    <button id="startAll">Start all programs</button>
+    <button id="stopAll">Stop all programs</button>
   </div>
 </header>
 <main>
@@ -101,30 +110,41 @@
   <div class="scroll">
     <table>
       <thead><tr>
-        <th>Status</th><th>Channel</th><th>Output profile</th><th>Bitrate</th>
-        <th>Uptime</th><th>Restarts</th><th>Last issue</th><th></th>
+        <th>Status</th><th>Program</th><th>Encoding</th><th>MPTS bitrate</th>
+        <th>Speed</th><th>Uptime</th><th>Restarts</th><th>Last issue</th><th></th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <div class="empty" id="empty" hidden>No channels configured. Add channels to the config file and restart TransCore.</div>
+    <div class="empty" id="empty" hidden>No programs configured. Add an input stream and select programs to begin.</div>
   </div>
   <footer id="foot">Waiting for first update…</footer>
 </main>
 <dialog id="dlg">
   <form class="dlg" id="form" method="dialog">
-    <h2>Add channel</h2>
-    <label>Channel name<input id="fName" placeholder="News One" autocomplete="off"></label>
-    <label>Input stream (H.264)<small>Example: udp://@239.10.1.1:5000 or srt://host:port or http://host/live.m3u8</small>
-      <input id="fIn" required autocomplete="off"></label>
-    <label>Output stream (MPEG-2)<small>Example: udp://239.20.1.1:5000</small>
-      <input id="fOut" required autocomplete="off"></label>
-    <div class="two">
-      <label>Type<select id="fType"><option value="sd">SD (720x576)</option><option value="hd">HD (1920x1080)</option></select></label>
-      <label>Rate mode<select id="fMode"><option value="cbr">CBR (fixed)</option><option value="vbr">VBR (variable)</option></select></label>
+    <h2 id="dlgTitle">Add input and select programs</h2>
+    <div class="source-fields" id="sourceFields">
+      <label>Input MPTS / multicast URL<input id="fIn" required placeholder="udp://@239.10.1.1:5000" autocomplete="off"></label>
+      <label>Combined MPEG-2 output URL<input id="fOut" required placeholder="udp://239.20.1.1:5000" autocomplete="off"></label>
+      <button type="button" id="probeBtn">Find programs</button>
     </div>
-    <label>Video bitrate (kbps)<small id="fHint"></small><input id="fKbps" type="number" min="500" step="100"></label>
+    <div id="programBox" class="program-box" hidden></div>
+    <div id="editFields" hidden>
+      <div class="two">
+        <label>Program name<input id="editName"></label>
+        <label>Output service ID<input id="editSid" type="number" min="1" max="65535"></label>
+      </div>
+      <div class="two">
+        <label>Video profile<select id="editType"><option value="sd">SD (720×576)</option><option value="hd">HD (1920×1080)</option></select></label>
+        <label>Rate mode<select id="editMode"><option value="cbr">CBR</option><option value="vbr">VBR</option></select></label>
+      </div>
+      <div class="two">
+        <label>Video bitrate / target (kbps)<input id="editKbps" type="number" min="500" step="100"></label>
+        <label>VBR min (kbps)<input id="editMin" type="number" min="500" step="100"></label>
+        <label>VBR max (kbps)<input id="editMax" type="number" min="500" step="100"></label>
+      </div>
+    </div>
     <div id="formErr" role="alert"></div>
-    <div class="btns"><button type="button" id="fCancel">Cancel</button><button type="submit" class="primary">Add and start</button></div>
+    <div class="btns"><button type="button" id="fCancel">Cancel</button><button type="submit" class="primary" id="submitBtn">Add selected programs and start</button></div>
   </form>
 </dialog>
 <script>
@@ -132,6 +152,8 @@ const $ = s => document.querySelector(s);
 const open = new Set();
 let token = sessionStorage.getItem('tc_token') || '';
 let lastData = null;
+let probedPrograms = [];
+let editingChannel = null;
 
 const fmtUp = s => {
   if (!s) return '–';
@@ -167,17 +189,19 @@ function renderRows(chs) {
     const br = c.bitrate_kbps ? `${Math.round(c.bitrate_kbps)} kbps` : '–';
     const main = `<tr class="row" data-id="${esc(c.id)}">
       <td><span class="badge b-${c.state}"><i></i>${c.state}</span></td>
-      <td><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.id)}</div></td>
+      <td><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.id)} · service ${esc(c.service_id ?? c.program_id ?? '')}</div></td>
       <td>${esc(c.profile)}</td>
       <td class="num">${br}<div class="meter" role="img" aria-label="${pct}% of target"><span style="width:${pct}%"></span></div></td>
+      <td class="num">${c.speed ? `${Number(c.speed).toFixed(2)}x` : '–'}</td>
       <td class="num">${fmtUp(c.uptime_s)}</td>
       <td class="num">${c.restarts}</td>
       <td class="err">${esc(c.last_error)}</td>
       <td><div class="actions">
+        <button data-act="edit">Edit</button>
         <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}">${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
         <button data-act="restart">Restart</button>
         <button data-act="delete" class="del">Delete</button></div></td></tr>`;
-    const log = open.has(c.id) ? `<tr class="log"><td colspan="8"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
+    const log = open.has(c.id) ? `<tr class="log"><td colspan="9"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
     return main + log;
   }).join('');
   $('#rows').innerHTML = html;
@@ -230,6 +254,10 @@ $('#rows').addEventListener('click', async e => {
   const id = row.dataset.id;
   const btn = e.target.closest('button');
   if (btn) {
+    if (btn.dataset.act === 'edit') {
+      const channel = lastData.channels.find(x => x.id === id);
+      beginEdit(channel); return;
+    }
     if (btn.dataset.act === 'delete') {
       if (confirm('Delete this channel? It will go off air.')) { await call(`/api/channels/${id}`, 'DELETE'); open.delete(id); }
       return refresh();
@@ -246,33 +274,71 @@ $('#stopAll').onclick = async () => {
 };
 
 const dlg = $('#dlg');
-function syncForm() {
-  const sd = $('#fType').value === 'sd';
-  const v = $('#fMode').value === 'vbr';
-  $('#fHint').textContent = sd
-    ? (v ? 'SD range is fixed at 1500 to 4000 kbps; this value is the target inside it.' : 'SD allowed: 1500 to 4000 kbps.')
-    : (v ? 'HD varies between 60% and 140% of this value.' : 'Typical HD: 10000 to 15000 kbps.');
-  if (!$('#fKbps').dataset.touched) $('#fKbps').value = sd ? 3500 : 13000;
+async function postJson(url, method, body) {
+  const response = await fetch(url, {method, headers:{'Content-Type':'application/json', ...(token?{'X-Token':token}:{})}, body:JSON.stringify(body)});
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'Request failed');
+  return data;
 }
-$('#fType').onchange = () => { $('#fKbps').dataset.touched = ''; syncForm(); };
-$('#fMode').onchange = syncForm;
-$('#fKbps').oninput = () => { $('#fKbps').dataset.touched = '1'; };
-$('#addBtn').onclick = () => {
-  $('#form').reset(); $('#fKbps').dataset.touched = ''; $('#formErr').textContent = ''; syncForm(); dlg.showModal();
+function beginEdit(c) {
+  editingChannel = c;
+  $('#dlgTitle').textContent = 'Edit program encoding';
+  $('#sourceFields').hidden = true; $('#programBox').hidden = true; $('#editFields').hidden = false;
+  $('#submitBtn').textContent = 'Save and restart MPTS';
+  $('#editName').value = c.name; $('#editSid').value = c.service_id ?? c.program_id;
+  $('#editType').value = c.profile.startsWith('1920') ? 'hd' : 'sd';
+  $('#editMode').value = c.rate_mode; $('#editKbps').value = c.video_kbps;
+  const hd = $('#editType').value === 'hd';
+  $('#editMin').value = c.vbr_min_kbps || (hd ? Math.round(c.video_kbps * .6) : 1500);
+  $('#editMax').value = c.vbr_max_kbps || (hd ? Math.round(c.video_kbps * 1.4) : 4000);
+  $('#formErr').textContent = ''; dlg.showModal();
+}
+function syncEditVbrBounds() {
+  const hd = $('#editType').value === 'hd';
+  const kbps = Number($('#editKbps').value || (hd ? 13000 : 3500));
+  $('#editMin').value = hd ? Math.round(kbps * .6) : 1500;
+  $('#editMax').value = hd ? Math.round(kbps * 1.4) : 4000;
+}
+$('#editType').onchange = syncEditVbrBounds;
+$('#editKbps').onchange = syncEditVbrBounds;
+function beginAdd() {
+  editingChannel = null; $('#form').reset(); probedPrograms = [];
+  $('#dlgTitle').textContent = 'Add input and select programs';
+  $('#sourceFields').hidden = false; $('#programBox').hidden = true; $('#editFields').hidden = true;
+  $('#submitBtn').textContent = 'Add selected programs and start';
+  $('#formErr').textContent = ''; dlg.showModal();
+}
+function renderPrograms(programs) {
+  probedPrograms = programs;
+  $('#programBox').hidden = false;
+  $('#programBox').innerHTML = `<table class="programs"><thead><tr><th>Use</th><th>Input program</th><th>Output name</th><th>Service ID</th><th>Type</th><th>Rate</th><th>Target kbps</th></tr></thead><tbody>${programs.map((p,i)=>{
+    const hd = (p.height || 0) > 576;
+    const rate = hd ? 13000 : 3500;
+    return `<tr data-index="${i}"><td><input class="use" type="checkbox" checked></td><td>${esc(p.name)} <small>(${p.program_id}, ${esc(p.video_codec || 'video')}${p.audio_codec ? ' + '+esc(p.audio_codec) : ''})</small></td><td><input class="name" value="${esc(p.name)}"></td><td><input class="sid" type="number" min="1" max="65535" value="${p.program_id || 1000+i}"></td><td><select class="type"><option value="sd" ${hd?'':'selected'}>SD</option><option value="hd" ${hd?'selected':''}>HD</option></select></td><td><select class="mode"><option value="cbr">CBR</option><option value="vbr">VBR</option></select></td><td><input class="kbps" type="number" min="500" step="100" value="${rate}"></td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+$('#probeBtn').onclick = async () => {
+  $('#formErr').textContent = 'Listening for input programs…'; $('#probeBtn').disabled = true;
+  try { const data = await postJson('/api/probe','POST',{input:$('#fIn').value}); renderPrograms(data.programs); $('#formErr').textContent = `Found ${data.programs.length} video program(s). Select the services to convert.`; }
+  catch (err) { $('#formErr').textContent = err.message; }
+  finally { $('#probeBtn').disabled = false; }
 };
+$('#addBtn').onclick = beginAdd;
 $('#fCancel').onclick = () => dlg.close();
 $('#form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const body = {
-    name: $('#fName').value, input: $('#fIn').value, output: $('#fOut').value,
-    type: $('#fType').value, rate_mode: $('#fMode').value, video_kbps: $('#fKbps').value
-  };
-  const res = await fetch('/api/channels', { method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Token': token } : {}) }, body: JSON.stringify(body) });
-  if (res.status === 401) { token = prompt('Enter the control token:') || ''; sessionStorage.setItem('tc_token', token); return; }
-  const d = await res.json();
-  if (!res.ok) { $('#formErr').textContent = d.error || 'Could not add the channel.'; return; }
-  dlg.close(); refresh();
+  e.preventDefault(); $('#formErr').textContent = '';
+  try {
+    if (editingChannel) {
+      await postJson(`/api/channels/${editingChannel.id}`,'PUT',{name:$('#editName').value,service_id:$('#editSid').value,type:$('#editType').value,rate_mode:$('#editMode').value,video_kbps:$('#editKbps').value,vbr_min_kbps:$('#editMin').value,vbr_max_kbps:$('#editMax').value});
+    } else {
+      if (!probedPrograms.length) throw Error('Find input programs before adding them.');
+      const rows = [...$('#programBox tbody').rows].filter(r=>r.querySelector('.use').checked);
+      if (!rows.length) throw Error('Select at least one program.');
+      const programs = rows.map(r=>{const p=probedPrograms[Number(r.dataset.index)];return {...p,name:r.querySelector('.name').value,service_id:r.querySelector('.sid').value,type:r.querySelector('.type').value,rate_mode:r.querySelector('.mode').value,video_kbps:r.querySelector('.kbps').value};});
+      await postJson('/api/channels/batch','POST',{input:$('#fIn').value,output:$('#fOut').value,programs});
+    }
+    dlg.close(); refresh();
+  } catch (err) { $('#formErr').textContent = err.message; }
 });
 
 (async () => {

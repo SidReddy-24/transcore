@@ -1,6 +1,4 @@
-# Builds TransCore.exe on a free Windows machine in the cloud (GitHub Actions).
-# Use: push this folder to a GitHub repository, open the "Actions" tab,
-# run "Build Windows exe", then download the "TransCore-windows" artifact.
+# Builds the native-window TransCore desktop app on a Windows runner.
 name: Build Windows exe
 on:
   workflow_dispatch:
@@ -17,7 +15,7 @@ jobs:
       - name: Install packages
         run: pip install -r requirements.txt pyinstaller
       - name: Build exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --console --add-data "transcore/static;transcore/static" run_transcore.py
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
       - name: Download FFmpeg
         shell: pwsh
         run: |
@@ -30,6 +28,12 @@ jobs:
         run: |
           Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf dist/TransCore/
           Copy-Item README_WINDOWS_EXE.txt dist/TransCore/README.txt
+      - name: Add WebView2 installer
+        shell: pwsh
+        run: Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile dist/TransCore/WebView2Setup.exe
+      - name: Add WebView2 setup helper
+        shell: pwsh
+        run: Copy-Item Install-WebView2.bat dist/TransCore/
       - uses: actions/upload-artifact@v4
         with:
           name: TransCore-windows

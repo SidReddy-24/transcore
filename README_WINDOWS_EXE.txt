@@ -1,15 +1,21 @@
-TransCore - Windows 10
-======================
-1. Unzip this folder anywhere (for example C:\TransCore). No Python needed.
-2. Double-click TransCore.exe. A black window opens (keep it open) and the dashboard
-   opens in your browser at http://127.0.0.1:8080
-3. If Windows Firewall asks, allow access on Private networks.
-4. Click "Add channel": enter the H.264 input stream, the MPEG-2 output address,
-   SD or HD, CBR or VBR. The channel starts immediately.
-5. To see the output: play_output.bat   (or play_output.bat udp://239.20.1.1:5000)
-6. No live feed yet? Run make_test_feed.bat, then add a channel with
-   input udp://127.0.0.1:6001 and output udp://127.0.0.1:7001.
+TransCore Windows desktop app
+============================
 
-Full instructions, failover setup and troubleshooting: see manual.pdf
+1. Extract the complete TransCore folder.
+2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run
+   Install-WebView2.bat once. Internet access is required for installation.
+3. Double-click TransCore.exe. The dashboard opens in a native desktop window;
+   it does not open an external browser. Keep the app open while channels run.
+4. Enter the input multicast/MPTS URL and the combined output multicast URL.
+5. Choose Find programs, select the services, set each output service ID,
+   SD/HD profile, CBR/VBR mode and bitrate, then add the selected programs.
+6. Edit a program from its dashboard row. Saving changes restarts the shared
+   MPTS encoder briefly so the output program table remains consistent.
 
-Stop: press Ctrl+C in the black window, or close it. Channels are saved in channels.yaml.
+The output is one MPEG transport stream containing the selected programs.
+FFmpeg and ffprobe are included in the folder. Python is not required.
+See ARCHITECTURE.md for the full media and application workflow.
+
+Input program discovery requires an accessible, unencrypted MPEG transport
+stream that exposes its services/program table. If no programs appear, check
+multicast routing, interface selection, firewall settings, and input URL.

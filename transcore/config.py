@@ -61,6 +61,9 @@ class Channel:
     output: str
     profile: dict[str, Any]
     service_id: int
+    program_id: int | None = None
+    video_stream_index: int = 0
+    audio_stream_index: int | None = 1
     autostart: bool = True
     video_pid: int | None = None
     audio_pid: int | None = None
@@ -103,8 +106,7 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
     cid = str(ch["id"]).strip()
     if cid in used_ids:
         raise ConfigError(f"duplicate channel id '{cid}'")
-    if ch["output"] in used_outputs:
-        raise ConfigError(f"channel '{cid}': output '{ch['output']}' is already used")
+    # Multiple services may share one output URL when muxed as one MPTS.
 
     base = copy.deepcopy(DEFAULT_PROFILE)
     pname = ch.get("profile")
@@ -142,6 +144,8 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
         raise ConfigError(f"channel '{cid}': audio_codec must be mp2, ac3 or copy")
 
     sid = int(ch.get("service_id", 1000 + index))
+    if not 1 <= sid <= 65535:
+        raise ConfigError(f"channel '{cid}': service_id must be between 1 and 65535")
     if sid in used_sids:
         raise ConfigError(f"channel '{cid}': service_id {sid} is already used")
 
@@ -150,6 +154,10 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
         profile=base, service_id=sid, autostart=bool(ch.get("autostart", True)),
         video_pid=ch.get("video_pid"), audio_pid=ch.get("audio_pid"),
         pmt_pid=ch.get("pmt_pid"), provider=ch.get("provider", ""), raw=dict(ch),
+        program_id=int(ch["program_id"]) if ch.get("program_id") is not None else None,
+        video_stream_index=int(ch.get("video_stream_index", 0)),
+        audio_stream_index=(int(ch["audio_stream_index"])
+                            if ch.get("audio_stream_index", 1) is not None else None),
     )
 
 

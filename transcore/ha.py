@@ -57,7 +57,7 @@ class HAManager:
             return False
 
     def _counts(self) -> tuple[int, int]:
-        ws = self.sup.workers.values()
+        ws = {id(w.group): w.group for w in self.sup.workers.values()}.values()
         return sum(1 for w in ws if w.state == "running"), sum(1 for w in ws if w.want_running)
 
     # ---- state -----------------------------------------------------------

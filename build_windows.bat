@@ -11,7 +11,7 @@ if not exist .venv\Scripts\python.exe %PY% -m venv .venv
 if errorlevel 1 ( echo Package install failed. & pause & exit /b 1 )
 if exist dist rmdir /s /q dist
 if exist build rmdir /s /q build
-.venv\Scripts\python.exe -m PyInstaller --noconfirm --name TransCore --onedir --console --add-data "transcore\static;transcore\static" run_transcore.py
+.venv\Scripts\python.exe -m PyInstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --hidden-import webview.platforms.edgechromium --add-data "transcore\static;transcore\static" run_transcore.py
 if errorlevel 1 ( echo Build failed. & pause & exit /b 1 )
 if not exist ffmpeg\bin\ffmpeg.exe (
   echo Downloading FFmpeg ...
@@ -24,6 +24,8 @@ copy /Y make_test_feed.bat dist\TransCore\ >nul
 copy /Y play_output.bat dist\TransCore\ >nul
 copy /Y README_WINDOWS_EXE.txt dist\TransCore\README.txt >nul
 copy /Y manual.pdf dist\TransCore\manual.pdf >nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile dist\TransCore\WebView2Setup.exe"
+copy /Y Install-WebView2.bat dist\TransCore\Install-WebView2.bat >nul
 echo.
 echo DONE. Give the client the folder:  dist\TransCore   (zip it).  They double-click TransCore.exe
 pause

@@ -1,4 +1,4 @@
-"""Runs one ffmpeg process per channel, watches its health and restarts it on failure."""
+"""Supervise one FFmpeg process for each input/output MPTS pair."""
 from __future__ import annotations
 
 import subprocess
@@ -9,48 +9,68 @@ from collections import deque
 from typing import Any
 
 from .config import Channel, Config, ConfigError, parse_channel, save_config
-from .ffcmd import build_command
-
-# Messages ffmpeg prints when it joins a stream mid-GOP; harmless, so not shown as issues.
-BENIGN = ("decode_slice_header", "non-existing pps", "no frame", "co located pocs",
-          "missing reference", "mmco", "concealing", "error while decoding mb")
+from .ffcmd import build_mpts_command
 
 STATES = ("stopped", "starting", "running", "stalled", "restarting", "failed")
 
 
-class ChannelWorker:
-    def __init__(self, ch: Channel, cfg: Config):
-        self.ch = ch
+class MuxWorker:
+    """A coordinated encoder/muxer for programs sharing one MPTS endpoint."""
+    def __init__(self, channels: list[Channel], cfg: Config):
+        self.channels = {ch.id: ch for ch in channels}
         self.cfg = cfg
-        self.lock = threading.Lock()
-        self.want_running = False
+        self.lock = threading.RLock()
+        self.active: set[str] = {ch.id for ch in channels if ch.autostart}
         self.state = "stopped"
         self.proc: subprocess.Popen | None = None
         self.thread: threading.Thread | None = None
         self.stop_evt = threading.Event()
-        self.log: deque[str] = deque(maxlen=200)
+        self.log: deque[str] = deque(maxlen=250)
         self.restarts = 0
         self.started_at: float | None = None
         self.last_progress: float | None = None
         self.metrics: dict[str, Any] = {}
         self.last_error = ""
 
-    # ---- public control -------------------------------------------------
-    def start(self) -> None:
-        with self.lock:
-            if self.thread and self.thread.is_alive():
-                self.want_running = True
-                return
-            self.want_running = True
+    @property
+    def want_running(self) -> bool:
+        return bool(self.active)
+
+    @property
+    def ch(self) -> Channel:
+        return next(iter(self.channels.values()))
+
+    def _launch(self) -> None:
+        if not (self.thread and self.thread.is_alive()):
             self.stop_evt.clear()
-            self.thread = threading.Thread(target=self._run, name=f"ch-{self.ch.id}", daemon=True)
+            self.thread = threading.Thread(target=self._run, name="mpts-mux", daemon=True)
             self.thread.start()
 
-    def stop(self, wait: bool = True) -> None:
+    def set_active(self, cid: str, on: bool) -> None:
         with self.lock:
-            self.want_running = False
+            if on:
+                self.active.add(cid)
+                self._launch()
+            else:
+                self.active.discard(cid)
+                if self.active:
+                    self._kill()  # restart once to apply the new selected program set
+                else:
+                    self._kill()
+
+    def start(self) -> None:
+        self.start_channels(self.channels)
+
+    def start_channels(self, channel_ids: Any) -> None:
+        with self.lock:
+            self.active.update(channel_ids)
+            self._launch()
+
+    def stop(self, wait: bool = False) -> None:
+        with self.lock:
+            self.active.clear()
             self.stop_evt.set()
-        self._kill()
+            self._kill()
         if wait and self.thread:
             self.thread.join(timeout=10)
         self.state = "stopped"
@@ -60,215 +80,296 @@ class ChannelWorker:
         self._log("manual restart requested")
         self._kill()
 
-    # ---- status ----------------------------------------------------------
-    def snapshot(self) -> dict[str, Any]:
+    def replace_channels(self, channels: list[Channel]) -> None:
+        with self.lock:
+            old_active = self.active.copy()
+            self.channels = {ch.id: ch for ch in channels}
+            self.active = old_active & self.channels.keys()
+            if self.active:
+                self._kill()
+                self._launch()
+
+    def snapshot(self, ch: Channel) -> dict[str, Any]:
         now = time.time()
-        up = int(now - self.started_at) if self.started_at and self.state in ("running", "stalled") else 0
-        age = round(now - self.last_progress, 1) if self.last_progress else None
+        active = ch.id in self.active
+        state = self.state if active else "stopped"
+        up = int(now - self.started_at) if self.started_at and state in ("running", "stalled") else 0
+        p = ch.profile
+        total = 0
+        selected = [self.channels[cid] for cid in self.active if cid in self.channels]
+        for current in selected or [ch]:
+            pr = current.profile
+            top = pr["vbr_max_kbps"] if pr["rate_mode"] == "vbr" else pr["video_kbps"]
+            total += int(top) + int(pr["audio_kbps"])
         return {
-            "id": self.ch.id,
-            "name": self.ch.name,
-            "state": self.state,
-            "input": self.ch.input,
-            "output": self.ch.output,
-            "profile": f"{self.ch.profile['width']}x{self.ch.profile['height']} "
-                       + self._rate_text(),
-            "target_kbps": self._target_kbps(),
+            "id": ch.id, "name": ch.name, "state": state, "input": ch.input,
+            "output": ch.output, "program_id": ch.program_id, "service_id": ch.service_id,
+            "profile": f"{p['width']}x{p['height']} {p['rate_mode'].upper()} "
+                       + (f"{p['vbr_min_kbps']}-{p['vbr_max_kbps']}" if p["rate_mode"] == "vbr"
+                          else str(p["video_kbps"])) + " kbps",
+            "rate_mode": p["rate_mode"], "video_kbps": p["video_kbps"],
+            "vbr_min_kbps": p["vbr_min_kbps"], "vbr_max_kbps": p["vbr_max_kbps"],
+            "target_kbps": int(total * 1.09),
             "bitrate_kbps": self.metrics.get("bitrate_kbps"),
-            "fps": self.metrics.get("fps"),
-            "speed": self.metrics.get("speed"),
-            "dropped_frames": self.metrics.get("drop_frames"),
-            "uptime_s": up,
+            "fps": self.metrics.get("fps"), "speed": self.metrics.get("speed"),
+            "dropped_frames": self.metrics.get("drop_frames"), "uptime_s": up,
             "restarts": self.restarts,
-            "progress_age_s": age,
+            "progress_age_s": round(now - self.last_progress, 1) if self.last_progress else None,
             "last_error": self.last_error,
         }
-
-    def _rate_text(self) -> str:
-        pr = self.ch.profile
-        if pr["rate_mode"] == "vbr":
-            return f"VBR {pr['vbr_min_kbps']}-{pr['vbr_max_kbps']} kbps"
-        return f"CBR {pr['video_kbps']} kbps"
-
-    def _target_kbps(self) -> int:
-        pr = self.ch.profile
-        top = pr["vbr_max_kbps"] if pr["rate_mode"] == "vbr" else pr["video_kbps"]
-        base = top + pr["audio_kbps"]
-        return int(base * 1.09) if pr["rate_mode"] == "cbr" and pr.get("cbr_ts") else base
 
     def log_tail(self, n: int = 60) -> list[str]:
         return list(self.log)[-n:]
 
-    # ---- internals ---------------------------------------------------------
     def _log(self, msg: str) -> None:
         self.log.append(f"{time.strftime('%H:%M:%S')} {msg}")
 
     def _kill(self) -> None:
-        p = self.proc
-        if p and p.poll() is None:
+        proc = self.proc
+        if proc and proc.poll() is None:
             try:
-                p.terminate()
+                proc.terminate()
                 try:
-                    p.wait(timeout=3)
+                    proc.wait(timeout=3)
                 except subprocess.TimeoutExpired:
-                    p.kill()
+                    proc.kill()
             except ProcessLookupError:
                 pass
 
     def _run(self) -> None:
-        rc = self.cfg.restart
-        backoff = rc["backoff_min"]
-        while self.want_running and not self.stop_evt.is_set():
+        restart = self.cfg.restart
+        backoff = restart["backoff_min"]
+        while not self.stop_evt.is_set():
+            with self.lock:
+                selected = [self.channels[cid] for cid in self.active if cid in self.channels]
+            if not selected:
+                break
             self.state = "starting"
-            cmd = build_command(self.ch, self.cfg.ffmpeg)
-            self._log("starting: " + " ".join(cmd[-1:]))
             self.metrics = {}
             self.last_progress = None
+            cmd = build_mpts_command(selected, self.cfg.ffmpeg)
+            self._log("starting MPTS: " + " ".join(cmd[-1:]))
             try:
                 flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
                 self.proc = subprocess.Popen(
-                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, bufsize=1, encoding="utf-8", errors="replace",
-                    creationflags=flags,
-                )
-            except FileNotFoundError:
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    bufsize=1, encoding="utf-8", errors="replace", creationflags=flags)
+            except (FileNotFoundError, OSError, ValueError) as exc:
                 self.state = "failed"
-                self.last_error = f"ffmpeg not found: {self.cfg.ffmpeg}"
+                self.last_error = f"could not start FFmpeg: {exc}"
                 self._log(self.last_error)
                 return
 
             self.started_at = time.time()
-            threading.Thread(target=self._read_progress, args=(self.proc,), daemon=True).start()
-            threading.Thread(target=self._read_stderr, args=(self.proc,), daemon=True).start()
+            proc = self.proc
+            threading.Thread(target=self._read_progress, args=(proc,), daemon=True).start()
+            threading.Thread(target=self._read_stderr, args=(proc,), daemon=True).start()
             clean_since = time.time()
-
-            while self.proc.poll() is None and not self.stop_evt.is_set():
+            while proc.poll() is None and not self.stop_evt.is_set():
                 time.sleep(0.5)
                 now = time.time()
                 ref = self.last_progress or self.started_at
-                if now - ref > rc["stall_seconds"]:
-                    if self.state != "stalled":
-                        self.state = "stalled"
-                        self.last_error = f"no encoder output for {rc['stall_seconds']} s (input lost?)"
-                        self._log(self.last_error)
-                    if now - ref > rc["stall_seconds"] * 3:
-                        self._log("stalled too long, restarting encoder")
+                if now - ref > restart["stall_seconds"]:
+                    self.state = "stalled"
+                    self.last_error = f"no MPTS output progress for {restart['stall_seconds']} s"
+                    if now - ref > restart["stall_seconds"] * 3:
+                        self._log("stalled too long, restarting MPTS encoder")
                         self._kill()
-                elif self.state == "stalled":
+                else:
                     self.state = "running"
-                    self._log("input recovered")
-                if self.state == "running" and now - clean_since > rc["healthy_after"]:
-                    backoff = rc["backoff_min"]
-                    self.last_error = ""
+                    if now - clean_since > restart["healthy_after"]:
+                        backoff = restart["backoff_min"]
+                        self.last_error = ""
 
-            if self.stop_evt.is_set() or not self.want_running:
+            if self.stop_evt.is_set():
                 break
-            code = self.proc.returncode
+            if not self.want_running:
+                break
+            code = proc.returncode
             self.restarts += 1
             self.state = "restarting"
             if code not in (None, 0, -15):
-                self.last_error = f"ffmpeg exited with code {code}"
-            self._log(f"ffmpeg ended (code {code}); restart in {backoff}s")
+                self.last_error = f"FFmpeg exited with code {code}"
+            self._log(f"FFmpeg ended (code {code}); restart in {backoff}s")
             if self.stop_evt.wait(backoff):
                 break
-            backoff = min(backoff * 2, rc["backoff_max"])
-
+            backoff = min(backoff * 2, restart["backoff_max"])
         self._kill()
         self.state = "stopped"
 
     def _read_progress(self, proc: subprocess.Popen) -> None:
         block: dict[str, str] = {}
-        for line in proc.stdout:  # type: ignore[union-attr]
+        for line in proc.stdout or ():
             line = line.strip()
-            if "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            block[k] = v
-            if k == "progress":
-                self._apply_progress(block)
-                block = {}
+            if "=" in line:
+                k, v = line.split("=", 1)
+                block[k] = v
+                if k == "progress":
+                    self._apply_progress(block)
+                    block = {}
 
-    def _apply_progress(self, b: dict[str, str]) -> None:
+    def _apply_progress(self, block: dict[str, str]) -> None:
         def num(key: str) -> float | None:
-            raw = b.get(key, "").replace("kbits/s", "").replace("x", "").strip()
             try:
-                return float(raw)
+                return float(block.get(key, "").replace("kbits/s", "").replace("x", "").strip())
             except ValueError:
                 return None
-
-        out_time = b.get("out_time_us") or b.get("out_time_ms")
+        out_time = block.get("out_time_us") or block.get("out_time_ms")
         prev = self.metrics.get("_out_time")
-        self.metrics.update({
-            "bitrate_kbps": num("bitrate"),
-            "fps": num("fps"),
-            "speed": num("speed"),
-            "drop_frames": int(b["drop_frames"]) if b.get("drop_frames", "").isdigit() else None,
-            "_out_time": out_time,
-        })
-        # Only count it as progress when output time actually moves forward.
+        self.metrics.update({"bitrate_kbps": num("bitrate"), "fps": num("fps"),
+                             "speed": num("speed"), "_out_time": out_time})
         if out_time and out_time != "N/A" and out_time != prev:
             self.last_progress = time.time()
-            if self.state in ("starting", "stalled"):
-                self.state = "running"
 
     def _read_stderr(self, proc: subprocess.Popen) -> None:
-        for line in proc.stderr:  # type: ignore[union-attr]
+        for line in proc.stderr or ():
             line = line.rstrip()
             if line:
                 self._log(line)
-                low = line.lower()
-                if any(b in low for b in BENIGN):
-                    continue
-                if "error" in low or "invalid" in low or "no such" in low:
+                if "error" in line.lower() or "invalid" in line.lower():
                     self.last_error = line[:200]
+
+
+class ChannelHandle:
+    """Per-program API facade over its shared MPTS process."""
+    def __init__(self, channel: Channel, group: MuxWorker):
+        self.ch = channel
+        self.group = group
+
+    @property
+    def state(self) -> str:
+        return self.group.state if self.ch.id in self.group.active else "stopped"
+
+    @property
+    def want_running(self) -> bool:
+        return self.ch.id in self.group.active
+
+    def start(self) -> None:
+        self.group.set_active(self.ch.id, True)
+
+    def stop(self, wait: bool = False) -> None:
+        self.group.set_active(self.ch.id, False)
+
+    def restart(self) -> None:
+        self.group.restart()
+
+    def snapshot(self) -> dict[str, Any]:
+        return self.group.snapshot(self.ch)
+
+    def log_tail(self, n: int = 60) -> list[str]:
+        return self.group.log_tail(n)
 
 
 class Supervisor:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.workers = {c.id: ChannelWorker(c, cfg) for c in cfg.channels}
+        self.groups: dict[tuple[str, str], MuxWorker] = {}
+        self.workers: dict[str, ChannelHandle] = {}
+        self._rebuild_groups()
 
-    def add_channel(self, raw: dict) -> ChannelWorker:
-        """Validate and add a channel at runtime, then save the config file."""
-        ids = {c.id for c in self.cfg.channels}
-        outs = {c.output for c in self.cfg.channels}
-        sids = {c.service_id for c in self.cfg.channels}
-        idx = len(self.cfg.channels) + 1
-        ch = parse_channel(raw, idx, self.cfg.profiles, ids, outs, sids)
-        self.cfg.channels.append(ch)
-        w = ChannelWorker(ch, self.cfg)
-        self.workers[ch.id] = w
+    @staticmethod
+    def _key(ch: Channel) -> tuple[str, str]:
+        return ch.input, ch.output
+
+    def _rebuild_groups(self) -> None:
+        old_groups = self.groups
+        self.groups = {}
+        self.workers = {}
+        by_key: dict[tuple[str, str], list[Channel]] = {}
+        for ch in self.cfg.channels:
+            by_key.setdefault(self._key(ch), []).append(ch)
+        for key, channels in by_key.items():
+            group = old_groups.get(key)
+            if group:
+                group.replace_channels(channels)
+            else:
+                group = MuxWorker(channels, self.cfg)
+            self.groups[key] = group
+            for ch in channels:
+                self.workers[ch.id] = ChannelHandle(ch, group)
+
+    def add_channels(self, items: list[dict[str, Any]]) -> list[ChannelHandle]:
+        if not items:
+            raise ConfigError("select at least one input program")
+        ids = {ch.id for ch in self.cfg.channels}
+        sids = {ch.service_id for ch in self.cfg.channels}
+        used_outputs: set[str] = set()
+        added: list[Channel] = []
+        next_id = 1
+        for item in items:
+            while f"ch{next_id:03d}" in ids:
+                next_id += 1
+            raw = dict(item)
+            if not str(raw.get("id", "")).strip():
+                raw["id"] = f"ch{next_id:03d}"
+            raw.setdefault("service_id", int(raw.get("program_id") or 1000 + next_id))
+            raw.setdefault("autostart", True)
+            ch = parse_channel(raw, next_id, self.cfg.profiles, ids, used_outputs, sids)
+            ids.add(ch.id); sids.add(ch.service_id); added.append(ch)
+            next_id += 1
+        self.cfg.channels.extend(added)
         save_config(self.cfg)
-        return w
+        self._rebuild_groups()
+        return [self.workers[ch.id] for ch in added]
+
+    def add_channel(self, raw: dict[str, Any]) -> ChannelHandle:
+        return self.add_channels([raw])[0]
+
+    def update_channel(self, cid: str, changes: dict[str, Any]) -> ChannelHandle:
+        handle = self.workers.get(cid)
+        if not handle:
+            raise ConfigError(f"unknown channel '{cid}'")
+        ch = handle.ch
+        raw = dict(ch.raw)
+        raw["name"] = str(changes.get("name", ch.name)).strip() or ch.name
+        if changes.get("type") in ("sd", "hd"):
+            raw["profile"] = changes["type"]
+        if changes.get("service_id") not in (None, ""):
+            raw["service_id"] = int(changes["service_id"])
+        over = dict(raw.get("overrides", {}))
+        for key in ("video_kbps", "rate_mode", "vbr_min_kbps", "vbr_max_kbps"):
+            if key in changes and changes[key] not in (None, ""):
+                over[key] = changes[key]
+        raw["overrides"] = over
+        ids = {c.id for c in self.cfg.channels if c.id != cid}
+        sids = {c.service_id for c in self.cfg.channels if c.id != cid}
+        updated = parse_channel(raw, self.cfg.channels.index(ch) + 1, self.cfg.profiles,
+                                ids, set(), sids)
+        index = self.cfg.channels.index(ch)
+        self.cfg.channels[index] = updated
+        save_config(self.cfg)
+        self._rebuild_groups()
+        result = self.workers[cid]
+        return result
 
     def remove_channel(self, cid: str) -> None:
-        w = self.workers.get(cid)
-        if not w:
+        handle = self.workers.get(cid)
+        if not handle:
             raise ConfigError(f"unknown channel '{cid}'")
-        w.stop(wait=True)
-        del self.workers[cid]
-        self.cfg.channels = [c for c in self.cfg.channels if c.id != cid]
+        handle.group.set_active(cid, False)
+        self.cfg.channels = [ch for ch in self.cfg.channels if ch.id != cid]
         save_config(self.cfg)
+        self._rebuild_groups()
 
     def start_autostart(self) -> None:
-        for w in self.workers.values():
-            if w.ch.autostart:
-                w.start()
+        for group in self.groups.values():
+            if group.active:
+                group.start()
 
     def start_all(self) -> None:
-        for w in self.workers.values():
-            w.start()
+        for group in self.groups.values():
+            group.start()
 
     def stop_all(self) -> None:
-        for w in self.workers.values():
-            w.stop(wait=False)
-        for w in self.workers.values():
-            if w.thread:
-                w.thread.join(timeout=10)
+        for group in self.groups.values():
+            group.stop(wait=False)
+        for group in self.groups.values():
+            if group.thread:
+                group.thread.join(timeout=10)
 
     def status(self) -> dict[str, Any]:
-        chans = [w.snapshot() for w in self.workers.values()]
-        counts = {s: 0 for s in STATES}
-        for c in chans:
-            counts[c["state"]] += 1
+        chans = [h.snapshot() for h in self.workers.values()]
+        counts = {state: 0 for state in STATES}
+        for ch in chans:
+            counts[ch["state"]] += 1
         return {"time": time.time(), "counts": counts, "channels": chans}

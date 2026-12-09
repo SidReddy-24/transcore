@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import json
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 
 from .config import APP_DIR, ConfigError, load_config
+from .ffcmd import _prepare_input
 from .ha import HAManager
 from .supervisor import Supervisor
 
@@ -83,6 +86,89 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
             w.start()
         return jsonify(w.snapshot()), 201
 
+    @app.post("/api/probe")
+    def probe_input():
+        guard()
+        data = request.get_json(silent=True) or {}
+        source = str(data.get("input", "")).strip()
+        if not source:
+            return jsonify({"error": "Enter the input stream URL first."}), 400
+        ffprobe = Path(sup.cfg.ffmpeg).with_name("ffprobe.exe" if sys.platform == "win32" else "ffprobe")
+        if not ffprobe.exists():
+            discovered = shutil.which("ffprobe")
+            if not discovered:
+                return jsonify({"error": "ffprobe was not found beside FFmpeg or on PATH."}), 503
+            ffprobe = Path(discovered)
+        command = [str(ffprobe), "-v", "error", "-analyzeduration", "8000000",
+                   "-probesize", "8000000", "-show_programs", "-show_streams",
+                   "-of", "json", "-i", _prepare_input(source)]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+            if result.returncode:
+                detail = (result.stderr or "Could not read programs from this input.").strip()
+                return jsonify({"error": detail[-1200:]}), 422
+            probe = json.loads(result.stdout or "{}")
+        except subprocess.TimeoutExpired:
+            return jsonify({"error": "Input probing timed out after 30 seconds. Check the multicast route and port."}), 408
+        except (OSError, json.JSONDecodeError) as exc:
+            return jsonify({"error": f"Could not probe input: {exc}"}), 422
+        programs = []
+        for program in probe.get("programs", []):
+            streams = program.get("streams", [])
+            videos = [s for s in streams if s.get("codec_type") == "video"]
+            audios = [s for s in streams if s.get("codec_type") == "audio"]
+            if not videos:
+                continue
+            tags = program.get("tags", {})
+            programs.append({
+                "program_id": int(program.get("program_id", 0)),
+                "name": tags.get("service_name") or f"Program {program.get('program_id', '?')}",
+                "video_stream_index": int(videos[0]["index"]),
+                "audio_stream_index": int(audios[0]["index"]) if audios else None,
+                "width": videos[0].get("width"), "height": videos[0].get("height"),
+                "video_codec": videos[0].get("codec_name"),
+                "audio_codec": audios[0].get("codec_name") if audios else None,
+            })
+        if not programs:
+            return jsonify({"error": "No video programs found. Confirm the input is an unencrypted MPEG transport stream."}), 422
+        return jsonify({"programs": programs})
+
+    @app.post("/api/channels/batch")
+    def add_programs():
+        guard()
+        data = request.get_json(silent=True) or {}
+        source = str(data.get("input", "")).strip()
+        output = str(data.get("output", "")).strip()
+        raw_programs = data.get("programs") or []
+        if not source or not output or not raw_programs:
+            return jsonify({"error": "Input, output, and at least one selected program are required."}), 400
+        entries = []
+        for item in raw_programs:
+            entries.append({
+                "id": str(item.get("id", "")).strip(),
+                "name": str(item.get("name", "")).strip(),
+                "input": source, "output": output,
+                "program_id": int(item["program_id"]),
+                "video_stream_index": int(item["video_stream_index"]),
+                "audio_stream_index": (int(item["audio_stream_index"])
+                                        if item.get("audio_stream_index") is not None else None),
+                "service_id": int(item.get("service_id") or item["program_id"] or 1000),
+                "profile": "hd" if item.get("type") == "hd" else "sd",
+                "overrides": {
+                    "rate_mode": item.get("rate_mode", "cbr"),
+                    "video_kbps": int(item.get("video_kbps", 3500)),
+                    "vbr_min_kbps": item.get("vbr_min_kbps"),
+                    "vbr_max_kbps": item.get("vbr_max_kbps"),
+                },
+            })
+        try:
+            handles = sup.add_channels(entries)
+            for group in {id(handle.group): handle.group for handle in handles}.values():
+                group.start_channels(handle.ch.id for handle in handles if handle.group is group)
+        except (ConfigError, ValueError, TypeError, KeyError) as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"channels": [h.snapshot() for h in handles]}), 201
+
     @app.delete("/api/channels/<cid>")
     def delete_channel(cid):
         guard()
@@ -91,6 +177,16 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         except ConfigError as exc:
             return jsonify({"error": str(exc)}), 404
         return jsonify({"ok": True})
+
+    @app.put("/api/channels/<cid>")
+    def edit_channel(cid):
+        guard()
+        data = request.get_json(silent=True) or {}
+        try:
+            handle = sup.update_channel(cid, data)
+            return jsonify(handle.snapshot())
+        except (ConfigError, ValueError, TypeError) as exc:
+            return jsonify({"error": str(exc)}), 400
 
     @app.get("/api/ha")
     def ha_info():
@@ -174,10 +270,38 @@ def main(argv: list[str] | None = None) -> int:
     if ha.mode == "active":
         sup.start_autostart()
     ha.start()
+    print(f"TransCore running: {len(sup.workers)} programs, {len(sup.groups)} MPTS output(s)")
     if getattr(sys, "frozen", False) and not args.no_browser:
-        import threading, webbrowser
-        threading.Timer(2.5, lambda: webbrowser.open(f"http://127.0.0.1:{sup.cfg.port}")).start()
-    print(f"TransCore running: http://{sup.cfg.host}:{sup.cfg.port}  ({len(sup.workers)} channels)")
+        server = None
+        try:
+            import threading
+            import webview
+            from werkzeug.serving import make_server
+            bind_host = sup.cfg.host
+            server = make_server(bind_host, sup.cfg.port, app, threaded=True)
+            thread = threading.Thread(target=server.serve_forever, name="transcore-http", daemon=True)
+            thread.start()
+            url_host = "127.0.0.1" if bind_host in ("0.0.0.0", "::") else bind_host
+            webview.create_window("TransCore", f"http://{url_host}:{sup.cfg.port}",
+                                  width=1380, height=900, min_size=(980, 680))
+            webview.start(gui="edgechromium")
+        except Exception as exc:
+            try:
+                import tkinter.messagebox
+                tkinter.messagebox.showerror(
+                    "TransCore could not open",
+                    "TransCore needs Microsoft Edge WebView2 Runtime to open its desktop window. "
+                    "Run Install-WebView2.bat from this folder, then start TransCore.exe again.\n\n"
+                    + str(exc))
+            except Exception:
+                print(f"Desktop window failed: {exc}", file=sys.stderr)
+            return 2
+        finally:
+            if server:
+                server.shutdown()
+            ha.stop()
+            sup.stop_all()
+        return 0
     try:
         app.run(host=sup.cfg.host, port=sup.cfg.port, threaded=True)
     except KeyboardInterrupt:

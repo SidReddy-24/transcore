@@ -43,64 +43,86 @@ def _prepare_output(url: str) -> str:
 
 
 def build_command(ch: Channel, ffmpeg: str = "ffmpeg") -> list[str]:
-    p = ch.profile
-    vbps = int(p["video_kbps"]) * 1000
-    hd = int(p["height"]) > 576
-    level = "4" if hd else "8"                       # 4 = High, 8 = Main
-    bufsize = VBV_HIGH_LEVEL if hd else VBV_MAIN_LEVEL
+    return build_mpts_command([ch], ffmpeg)
 
-    if p["rate_mode"] == "vbr":
-        lo, hi = int(p["vbr_min_kbps"]) * 1000, int(p["vbr_max_kbps"]) * 1000
-        rate_args = ["-b:v", str(vbps), "-minrate", str(lo), "-maxrate", str(hi)]
-    else:
-        rate_args = ["-b:v", str(vbps), "-minrate", str(vbps), "-maxrate", str(vbps)]
 
-    filters = []
-    if p["deinterlace"]:
-        filters.append("yadif=mode=0:deint=interlaced")
-    filters.append(f"scale={p['width']}:{p['height']}:flags=bicubic")
-    filters.append(f"fps={p['fps']}")
-    filters.append("setsar=1")
+def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[str]:
+    """Build one encoder/muxer process for services sharing an input and output.
+
+    The mapped output stream indexes are recorded first, then grouped into
+    MPEG-TS programs with ``-program``. This produces one valid MPTS rather
+    than several encoders racing to write to the same UDP destination.
+    """
+    if not channels:
+        raise ValueError("at least one channel is required")
+    source = channels[0].input
+    destination = channels[0].output
+    if any(ch.input != source or ch.output != destination for ch in channels):
+        raise ValueError("all channels in an MPTS must share one input and output")
 
     cmd = [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats",
-        "-progress", "pipe:1",
-        "-fflags", "+genpts+discardcorrupt",
-        "-i", _prepare_input(ch.input),
-        "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", ",".join(filters),
-        "-c:v", "mpeg2video", "-profile:v", "4", "-level:v", level,
-        *rate_args,
-        "-bufsize", str(bufsize),
-        "-g", str(p["gop"]), "-bf", str(p["bframes"]),
-        "-pix_fmt", "yuv420p",
+        "-progress", "pipe:1", "-fflags", "+genpts+discardcorrupt",
+        "-i", _prepare_input(source),
     ]
+    maps: list[tuple[Channel, int, int | None]] = []
+    out_stream = 0
+    for ch in channels:
+        vid = out_stream
+        cmd += ["-map", f"0:{ch.video_stream_index}"]
+        out_stream += 1
+        aud = None
+        if ch.audio_stream_index is not None:
+            aud = out_stream
+            cmd += ["-map", f"0:{ch.audio_stream_index}"]
+            out_stream += 1
+        maps.append((ch, vid, aud))
 
-    acodec = p["audio_codec"]
-    if acodec == "copy":
-        cmd += ["-c:a", "copy"]
-        abps = int(p["audio_kbps"]) * 1000
-    else:
-        abps = int(p["audio_kbps"]) * 1000
-        cmd += ["-c:a", acodec, "-b:a", str(abps), "-ar", str(p["audio_rate"]),
-                "-ac", "2", "-af", "aresample=async=1"]
+    for ch, vid, aud in maps:
+        p = ch.profile
+        vbps = int(p["video_kbps"]) * 1000
+        hd = int(p["height"]) > 576
+        level = "4" if hd else "8"
+        bufsize = VBV_HIGH_LEVEL if hd else VBV_MAIN_LEVEL
+        scope = f"v:{vid}"
+        cmd += [f"-c:{scope}", "mpeg2video", f"-profile:{scope}", "4",
+                f"-level:{scope}", level,
+                f"-filter:{scope}", ",".join((
+                    (["yadif=mode=0:deint=interlaced"] if p["deinterlace"] else [])
+                    + [f"scale={p['width']}:{p['height']}:flags=bicubic",
+                       f"fps={p['fps']}", "setsar=1"])),
+                f"-pix_fmt:{scope}", "yuv420p", f"-g:{scope}", str(p["gop"]),
+                f"-bf:{scope}", str(p["bframes"]), f"-bufsize:{scope}", str(bufsize),
+                f"-threads:{scope}", "1"]
+        if p["rate_mode"] == "vbr":
+            cmd += [f"-b:{scope}", str(vbps),
+                    f"-minrate:{scope}", str(int(p["vbr_min_kbps"]) * 1000),
+                    f"-maxrate:{scope}", str(int(p["vbr_max_kbps"]) * 1000)]
+        else:
+            cmd += [f"-b:{scope}", str(vbps), f"-minrate:{scope}", str(vbps),
+                    f"-maxrate:{scope}", str(vbps)]
+        if aud is not None:
+            ascope = f"a:{aud}"
+            ap = p["audio_kbps"] * 1000
+            if p["audio_codec"] == "copy":
+                cmd += [f"-c:{ascope}", "copy"]
+            else:
+                cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
+                        f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
+                        f"-af:{ascope}", "aresample=async=1"]
 
-    cmd += [
-        "-f", "mpegts",
-        "-mpegts_service_id", str(ch.service_id),
-        "-mpegts_flags", "+resend_headers",
-        "-pcr_period", "40",
-        "-metadata", f"service_name={ch.name}",
-    ]
-    if ch.provider:
-        cmd += ["-metadata", f"service_provider={ch.provider}"]
-    if ch.pmt_pid:
-        cmd += ["-mpegts_pmt_start_pid", str(ch.pmt_pid)]
-    if ch.video_pid:
-        cmd += ["-mpegts_start_pid", str(ch.video_pid)]
-    if p["rate_mode"] == "cbr" and p["cbr_ts"]:
-        # video + audio + ~9% for TS/PES overhead and PSI tables
-        cmd += ["-muxrate", str(int((vbps + abps) * 1.09))]
+    for ch, vid, aud in maps:
+        title = re.sub(r"[:=\r\n]+", " ", ch.name).strip() or f"Program {ch.service_id}"
+        args = ["-program", f"title={title}:program_num={ch.service_id}:st={vid}"]
+        if aud is not None:
+            args[1] += f":st={aud}"
+        cmd += args
 
-    cmd.append(_prepare_output(ch.output))
+    cmd += ["-mpegts_flags", "+resend_headers", "-pcr_period", "40"]
+    if all(ch.profile["rate_mode"] == "cbr" and ch.profile.get("cbr_ts") for ch in channels):
+        total = sum((int(ch.profile["video_kbps"])
+                     + (int(ch.profile["audio_kbps"]) if aud is not None else 0)) * 1000
+                    for ch, _, aud in maps)
+        cmd += ["-muxrate", str(int(total * 1.09))]
+    cmd += ["-f", "mpegts", _prepare_output(destination)]
     return cmd
