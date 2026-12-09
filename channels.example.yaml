@@ -1,0 +1,52 @@
+# TransCore channel configuration
+server:
+  host: 127.0.0.1        # use 0.0.0.0 only on a trusted management network
+  port: 8080
+
+ffmpeg: ffmpeg
+
+restart:
+  stall_seconds: 8       # no output for this long -> mark stalled
+  backoff_min: 2
+  backoff_max: 30
+
+profiles:
+  sd:
+    width: 720
+    height: 576
+    video_kbps: 3500      # SD allowed range: 1500-4000
+    rate_mode: cbr        # cbr = fixed rate. vbr = rate moves with the picture between
+    # vbr_min_kbps: 1500  # the floor and ceiling below (SD defaults 1500 / 4000)
+    # vbr_max_kbps: 4000
+    audio_kbps: 192
+  hd:
+    width: 1920
+    height: 1080
+    video_kbps: 13000
+    rate_mode: cbr
+    audio_kbps: 256
+
+channels:
+  - id: ch001
+    name: News One
+    profile: sd
+    input:  udp://@239.10.1.1:5000
+    output: udp://239.20.1.1:5000
+    service_id: 1001
+
+  - id: ch002
+    name: Sports HD
+    profile: hd
+    input:  udp://@239.10.1.2:5000
+    output: udp://239.20.1.2:5000
+    service_id: 1002
+
+# Failover (two servers with the same channel list). Uncomment on BOTH servers.
+# Server A: role primary, peer = address of server B.  Server B: role backup, peer = address of server A.
+# ha:
+#   role: primary                 # primary | backup | off
+#   peer: http://192.168.1.12:8080
+#   interval: 2                   # seconds between checks
+#   fail_after: 6                 # seconds of failure before the standby takes over
+#   token: ""                     # same TRANSCORE_TOKEN on both servers, if you use one
+# (when using failover set server.host to 0.0.0.0 so the other node can reach it)

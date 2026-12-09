@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TransCore</title>
+<style>
+  :root {
+    --ink: #1c2733; --muted: #5f6b76; --paper: #f3f4f1; --panel: #ffffff;
+    --rule: #d3d8d2; --steel: #2c5f8a;
+    --ok: #1f7a54; --warn: #a15f00; --fault: #b3261e; --idle: #7b858d;
+    --ok-bg: #e4f1ea; --warn-bg: #f8ecd6; --fault-bg: #f8e1df; --idle-bg: #e9ecea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e6ebef; --muted: #98a4ae; --paper: #14191e; --panel: #1b2229;
+      --rule: #2f3943; --steel: #7db2de;
+      --ok: #55c08c; --warn: #e0a64a; --fault: #ef7b72; --idle: #8b959d;
+      --ok-bg: #173226; --warn-bg: #3a2c12; --fault-bg: #3d1f1d; --idle-bg: #242c33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 15px/1.45 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center;
+           padding: 18px 28px; border-bottom: 1px solid var(--rule); background: var(--panel); }
+  h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.01em; }
+  .counts { display: flex; gap: 22px; flex: 1; flex-wrap: wrap; }
+  .count b { font-size: 22px; font-variant-numeric: tabular-nums; margin-right: 6px; }
+  .count span { color: var(--muted); }
+  .count.ok b { color: var(--ok); } .count.bad b { color: var(--fault); } .count.warn b { color: var(--warn); }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--rule); border-radius: 4px;
+           background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--steel); }
+  button:focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
+  button.primary { background: var(--steel); border-color: var(--steel); color: #fff; }
+  main { padding: 20px 28px 48px; }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; min-width: 860px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); padding: 10px 14px;
+       border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+  tr.row:last-child td { border-bottom: 0; }
+  tr.row { cursor: pointer; }
+  tr.row:hover td { background: color-mix(in srgb, var(--steel) 6%, transparent); }
+  td.num { font-variant-numeric: tabular-nums; }
+  .name { font-weight: 600; } .sub { color: var(--muted); font-size: 13px; }
+  .badge { display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px;
+           border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .badge i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .b-running { color: var(--ok); background: var(--ok-bg); }
+  .b-starting, .b-restarting, .b-stalled { color: var(--warn); background: var(--warn-bg); }
+  .b-failed { color: var(--fault); background: var(--fault-bg); }
+  .b-stopped { color: var(--idle); background: var(--idle-bg); }
+  .meter { width: 120px; height: 6px; background: var(--idle-bg); border-radius: 3px; overflow: hidden; margin-top: 5px; }
+  .meter span { display: block; height: 100%; background: var(--steel); }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .actions button { padding: 3px 10px; font-size: 13px; }
+  tr.log td { background: var(--paper); padding: 0; }
+  pre { margin: 0; padding: 12px 18px; max-height: 240px; overflow: auto; font: 12.5px/1.5 ui-monospace, Consolas, monospace;
+        color: var(--ink); white-space: pre-wrap; word-break: break-all; }
+  .err { color: var(--fault); font-size: 13px; max-width: 280px; }
+  .empty { padding: 36px; text-align: center; color: var(--muted); }
+  dialog { border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink);
+           padding: 0; width: min(520px, 94vw); }
+  dialog::backdrop { background: rgba(10,15,20,.45); }
+  .dlg { padding: 22px 24px; display: grid; gap: 14px; }
+  .dlg h2 { margin: 0; font-size: 18px; }
+  .dlg label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+  .dlg label small { font-weight: 400; color: var(--muted); }
+  .dlg input, .dlg select { font: inherit; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 4px;
+                            background: var(--paper); color: var(--ink); }
+  .dlg input:focus-visible, .dlg select:focus-visible { outline: 2px solid var(--steel); outline-offset: 1px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  #formErr { color: var(--fault); font-size: 14px; min-height: 1.3em; }
+  #ha { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 0 0 14px; padding: 12px 16px;
+        border-radius: 6px; border: 1px solid var(--rule); background: var(--panel); }
+  #ha.active { border-left: 5px solid var(--ok); } #ha.standby { border-left: 5px solid var(--warn); }
+  #ha .t { font-weight: 700; } #ha .m { color: var(--muted); font-size: 14px; flex: 1; min-width: 220px; }
+  #banner { margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; background: var(--fault-bg);
+            color: var(--fault); font-weight: 600; }
+  .actions button.del { color: var(--fault); }
+  footer { margin-top: 14px; color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: no-preference) { .meter span { transition: width .4s ease; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>TransCore</h1>
+  <div class="counts" id="counts" aria-live="polite"></div>
+  <div style="display:flex;gap:8px">
+    <button id="addBtn" class="primary">Add channel</button>
+    <button id="startAll">Start all channels</button>
+    <button id="stopAll">Stop all channels</button>
+  </div>
+</header>
+<main>
+  <div id="banner" hidden></div>
+  <div id="ha" hidden></div>
+  <div class="scroll">
+    <table>
+      <thead><tr>
+        <th>Status</th><th>Channel</th><th>Output profile</th><th>Bitrate</th>
+        <th>Uptime</th><th>Restarts</th><th>Last issue</th><th></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>No channels configured. Add channels to the config file and restart TransCore.</div>
+  </div>
+  <footer id="foot">Waiting for first update…</footer>
+</main>
+<dialog id="dlg">
+  <form class="dlg" id="form" method="dialog">
+    <h2>Add channel</h2>
+    <label>Channel name<input id="fName" placeholder="News One" autocomplete="off"></label>
+    <label>Input stream (H.264)<small>Example: udp://@239.10.1.1:5000 or srt://host:port or http://host/live.m3u8</small>
+      <input id="fIn" required autocomplete="off"></label>
+    <label>Output stream (MPEG-2)<small>Example: udp://239.20.1.1:5000</small>
+      <input id="fOut" required autocomplete="off"></label>
+    <div class="two">
+      <label>Type<select id="fType"><option value="sd">SD (720x576)</option><option value="hd">HD (1920x1080)</option></select></label>
+      <label>Rate mode<select id="fMode"><option value="cbr">CBR (fixed)</option><option value="vbr">VBR (variable)</option></select></label>
+    </div>
+    <label>Video bitrate (kbps)<small id="fHint"></small><input id="fKbps" type="number" min="500" step="100"></label>
+    <div id="formErr" role="alert"></div>
+    <div class="btns"><button type="button" id="fCancel">Cancel</button><button type="submit" class="primary">Add and start</button></div>
+  </form>
+</dialog>
+<script>
+const $ = s => document.querySelector(s);
+const open = new Set();
+let token = sessionStorage.getItem('tc_token') || '';
+let lastData = null;
+
+const fmtUp = s => {
+  if (!s) return '–';
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+};
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function call(url, method = 'GET') {
+  const res = await fetch(url, { method, headers: token ? { 'X-Token': token } : {} });
+  if (res.status === 401) {
+    token = prompt('Enter the control token for this server:') || '';
+    sessionStorage.setItem('tc_token', token);
+    return null;
+  }
+  return res.json();
+}
+
+function renderCounts(c) {
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const warn = c.starting + c.stalled + c.restarting;
+  $('#counts').innerHTML =
+    `<div class="count ok"><b>${c.running}</b><span>on air of ${total}</span></div>` +
+    `<div class="count warn"><b>${warn}</b><span>need attention</span></div>` +
+    `<div class="count bad"><b>${c.failed}</b><span>failed</span></div>` +
+    `<div class="count"><b>${c.stopped}</b><span>stopped</span></div>`;
+}
+
+function renderRows(chs) {
+  $('#empty').hidden = chs.length > 0;
+  const html = chs.map(c => {
+    const pct = c.bitrate_kbps && c.target_kbps ? Math.min(100, Math.round(c.bitrate_kbps / c.target_kbps * 100)) : 0;
+    const br = c.bitrate_kbps ? `${Math.round(c.bitrate_kbps)} kbps` : '–';
+    const main = `<tr class="row" data-id="${esc(c.id)}">
+      <td><span class="badge b-${c.state}"><i></i>${c.state}</span></td>
+      <td><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.id)}</div></td>
+      <td>${esc(c.profile)}</td>
+      <td class="num">${br}<div class="meter" role="img" aria-label="${pct}% of target"><span style="width:${pct}%"></span></div></td>
+      <td class="num">${fmtUp(c.uptime_s)}</td>
+      <td class="num">${c.restarts}</td>
+      <td class="err">${esc(c.last_error)}</td>
+      <td><div class="actions">
+        <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}">${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
+        <button data-act="restart">Restart</button>
+        <button data-act="delete" class="del">Delete</button></div></td></tr>`;
+    const log = open.has(c.id) ? `<tr class="log"><td colspan="8"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
+    return main + log;
+  }).join('');
+  $('#rows').innerHTML = html;
+  open.forEach(async id => {
+    const el = document.getElementById('log-' + id);
+    if (!el) return;
+    const d = await call(`/api/channels/${id}/log`);
+    if (d) { el.textContent = d.lines.join('\n') || 'No log lines yet.'; el.scrollTop = el.scrollHeight; }
+  });
+}
+
+async function refreshHA() {
+  try {
+    const h = await (await fetch('/api/ha')).json();
+    const el = $('#ha');
+    if (h.role === 'off') { el.hidden = true; return; }
+    el.hidden = false;
+    el.className = h.mode;
+    const peer = h.peer_ok === null ? 'unknown' : h.peer_ok ? `reachable (${h.peer_mode})` : 'NOT reachable';
+    const last = (h.events || []).slice(-1)[0] || '';
+    el.innerHTML = `<span class="t">${h.role.toUpperCase()} node: ${h.mode === 'active' ? 'ACTIVE, on air' : 'STANDBY'}</span>` +
+      `<span class="m">Other node: ${peer}. ${esc(last)}</span>` +
+      `<button id="haBtn">${h.mode === 'active' ? 'Hand over to other node' : 'Take over now'}</button>`;
+    $('#haBtn').onclick = async () => {
+      const msg = h.mode === 'active' ? 'Stop this node and let the other node take the channels?' : 'Make this node active? The other node will be told to stop.';
+      if (!confirm(msg)) return;
+      await call(h.mode === 'active' ? '/api/ha/standby' : '/api/ha/activate', 'POST');
+      refresh();
+    };
+  } catch (e) {}
+}
+
+async function refresh() {
+  refreshHA();
+  try {
+    const d = await call('/api/status');
+    if (!d) return;
+    lastData = d;
+    renderCounts(d.counts);
+    renderRows(d.channels);
+    $('#foot').textContent = 'Updated ' + new Date(d.time * 1000).toLocaleTimeString() + '. Select a channel to see its log.';
+  } catch (e) {
+    $('#foot').textContent = 'Cannot reach the TransCore service. Check that it is running.';
+  }
+}
+
+$('#rows').addEventListener('click', async e => {
+  const row = e.target.closest('tr.row');
+  if (!row) return;
+  const id = row.dataset.id;
+  const btn = e.target.closest('button');
+  if (btn) {
+    if (btn.dataset.act === 'delete') {
+      if (confirm('Delete this channel? It will go off air.')) { await call(`/api/channels/${id}`, 'DELETE'); open.delete(id); }
+      return refresh();
+    }
+    await call(`/api/channels/${id}/${btn.dataset.act}`, 'POST');
+    return refresh();
+  }
+  open.has(id) ? open.delete(id) : open.add(id);
+  renderRows(lastData.channels);
+});
+$('#startAll').onclick = async () => { await call('/api/all/start', 'POST'); refresh(); };
+$('#stopAll').onclick = async () => {
+  if (confirm('Stop every channel? Viewers will lose all programmes.')) { await call('/api/all/stop', 'POST'); refresh(); }
+};
+
+const dlg = $('#dlg');
+function syncForm() {
+  const sd = $('#fType').value === 'sd';
+  const v = $('#fMode').value === 'vbr';
+  $('#fHint').textContent = sd
+    ? (v ? 'SD range is fixed at 1500 to 4000 kbps; this value is the target inside it.' : 'SD allowed: 1500 to 4000 kbps.')
+    : (v ? 'HD varies between 60% and 140% of this value.' : 'Typical HD: 10000 to 15000 kbps.');
+  if (!$('#fKbps').dataset.touched) $('#fKbps').value = sd ? 3500 : 13000;
+}
+$('#fType').onchange = () => { $('#fKbps').dataset.touched = ''; syncForm(); };
+$('#fMode').onchange = syncForm;
+$('#fKbps').oninput = () => { $('#fKbps').dataset.touched = '1'; };
+$('#addBtn').onclick = () => {
+  $('#form').reset(); $('#fKbps').dataset.touched = ''; $('#formErr').textContent = ''; syncForm(); dlg.showModal();
+};
+$('#fCancel').onclick = () => dlg.close();
+$('#form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = {
+    name: $('#fName').value, input: $('#fIn').value, output: $('#fOut').value,
+    type: $('#fType').value, rate_mode: $('#fMode').value, video_kbps: $('#fKbps').value
+  };
+  const res = await fetch('/api/channels', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Token': token } : {}) }, body: JSON.stringify(body) });
+  if (res.status === 401) { token = prompt('Enter the control token:') || ''; sessionStorage.setItem('tc_token', token); return; }
+  const d = await res.json();
+  if (!res.ok) { $('#formErr').textContent = d.error || 'Could not add the channel.'; return; }
+  dlg.close(); refresh();
+});
+
+(async () => {
+  try {
+    const i = await (await fetch('/api/info')).json();
+    if (!i.ffmpeg_ok) {
+      const b = $('#banner');
+      b.hidden = false;
+      b.textContent = 'FFmpeg was not found. Put ffmpeg.exe in the "ffmpeg" folder next to TransCore (see README) and restart.';
+    }
+  } catch (e) {}
+})();
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

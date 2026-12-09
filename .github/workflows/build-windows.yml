@@ -1,0 +1,36 @@
+# Builds TransCore.exe on a free Windows machine in the cloud (GitHub Actions).
+# Use: push this folder to a GitHub repository, open the "Actions" tab,
+# run "Build Windows exe", then download the "TransCore-windows" artifact.
+name: Build Windows exe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install packages
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build exe
+        run: pyinstaller --noconfirm --name TransCore --onedir --console --add-data "transcore/static;transcore/static" run_transcore.py
+      - name: Download FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip ffmpeg_tmp
+          $d = Get-ChildItem ffmpeg_tmp -Directory | Select-Object -First 1
+          Move-Item $d.FullName dist/TransCore/ffmpeg
+      - name: Add helper files
+        shell: pwsh
+        run: |
+          Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf dist/TransCore/
+          Copy-Item README_WINDOWS_EXE.txt dist/TransCore/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TransCore-windows
+          path: dist/TransCore

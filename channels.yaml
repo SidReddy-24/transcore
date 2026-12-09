@@ -1,0 +1,11 @@
+# TransCore configuration. Channels can be added from the dashboard ("Add channel").
+server:
+  host: 127.0.0.1        # use 0.0.0.0 only on a trusted management network
+  port: 8080
+
+restart:
+  stall_seconds: 8
+  backoff_min: 2
+  backoff_max: 30
+
+channels: []
