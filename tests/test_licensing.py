@@ -2,6 +2,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from transcore.licensing import DEMO_DURATION_SECONDS, LicenseManager
@@ -18,6 +19,12 @@ class LicenseTests(unittest.TestCase):
         self.package.mkdir()
         shutil.copy(ROOT / 'transcore' / 'license_public_key.pem', self.package / 'license_public_key.pem')
         self.now = [1_800_000_000]
+        self.registry_read = patch('transcore.licensing._read_registry_state', return_value=None)
+        self.registry_write = patch('transcore.licensing._write_registry_state')
+        self.registry_read.start()
+        self.registry_write.start()
+        self.addCleanup(self.registry_write.stop)
+        self.addCleanup(self.registry_read.stop)
         self.manager = LicenseManager(self.root, strict=True, state_dir=self.root / 'state',
                                       machine_id='A' * 32, clock=lambda: self.now[0],
                                       protector=(lambda data: data, lambda data: data))
