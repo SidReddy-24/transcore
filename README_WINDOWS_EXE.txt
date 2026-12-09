@@ -1,11 +1,14 @@
 TransCore Windows desktop app
 ============================
 
-1. Extract the complete TransCore folder.
+1. Extract the complete TransCore folder. If Windows offers an "Unblock" option
+   in the downloaded ZIP's Properties, select it before extracting.
 2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run
    Install-WebView2.bat once. Internet access is required for installation.
-3. Double-click TransCore.exe. The dashboard opens in a native desktop window;
-   it does not open an external browser. Keep the app open while channels run.
+3. Double-click TransCore.exe. If Windows reports a Python.Runtime.dll or
+   Python.NET startup error, use Start-TransCore.bat; it clears Windows' download
+   block from the bundled runtime files and launches the same native desktop app.
+   The dashboard does not open an external browser. Keep the app open while channels run.
 4. Enter the input multicast/MPTS URL and the combined output multicast URL.
 5. Choose Find programs, select the services, set each output service ID,
    SD/HD profile, CBR/VBR mode and bitrate, then add the selected programs.

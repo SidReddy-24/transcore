@@ -290,9 +290,11 @@ def main(argv: list[str] | None = None) -> int:
                 import tkinter.messagebox
                 tkinter.messagebox.showerror(
                     "TransCore could not open",
-                    "TransCore needs Microsoft Edge WebView2 Runtime to open its desktop window. "
-                    "Run Install-WebView2.bat from this folder, then start TransCore.exe again.\n\n"
-                    + str(exc))
+                    "TransCore could not initialize its desktop window.\n\n"
+                    "If this is the first launch, run Install-WebView2.bat and try again. "
+                    "If the error mentions Python.Runtime.dll, close this message and "
+                    "start the app using Start-TransCore.bat to unblock the bundled runtime files.\n\n"
+                    "Technical detail: " + str(exc))
             except Exception:
                 print(f"Desktop window failed: {exc}", file=sys.stderr)
             return 2

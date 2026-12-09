@@ -13,9 +13,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install packages
-        run: pip install -r requirements.txt pyinstaller
+        run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
       - name: Build exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
       - name: Download FFmpeg
         shell: pwsh
         run: ./download_ffmpeg.ps1 -Destination "dist/TransCore/ffmpeg"
@@ -24,6 +24,7 @@ jobs:
         run: |
           Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf dist/TransCore/
           Copy-Item README_WINDOWS_EXE.txt dist/TransCore/README.txt
+          Copy-Item Start-TransCore.bat dist/TransCore/
       - name: Add WebView2 installer
         shell: pwsh
         run: Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile dist/TransCore/WebView2Setup.exe
