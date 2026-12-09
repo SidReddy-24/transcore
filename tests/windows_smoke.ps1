@@ -20,14 +20,12 @@ function Get-WindowTitles {
 }
 
 $sourceFile = Join-Path $temp 'input-mpts.ts'
-$outputFile = Join-Path $temp 'captured-output.ts'
 $feedLog = Join-Path $temp 'input-feeder.log'
 $config = Join-Path $temp 'channels.yaml'
 $uiConfig = Join-Path $temp 'ui.yaml'
 $feedProcess = $null
 $appProcess = $null
 $uiProcess = $null
-$captureProcess = $null
 
 Add-Type -TypeDefinition @'
 using System;
@@ -146,22 +144,15 @@ channels: []
   Assert (@($added.channels).Count -eq 2) 'TransCore did not create both selected output services.'
 
   Start-Sleep -Seconds 2
-  $captureProcess = Start-Process -FilePath $ffmpeg -ArgumentList @('-y', '-hide_banner', '-loglevel', 'error', '-i', 'udp://127.0.0.1:16501?fifo_size=1000000&overrun_nonfatal=1', '-t', '6', '-c', 'copy', '-f', 'mpegts', $outputFile) -WorkingDirectory $AppDirectory -PassThru
-  if (-not $captureProcess.WaitForExit(20000)) {
-    Stop-Process -Id $captureProcess.Id -Force -ErrorAction SilentlyContinue
-    throw 'Timed out while capturing the converted output MPTS.'
-  }
-  Assert ($captureProcess.ExitCode -eq 0 -and (Test-Path $outputFile)) 'FFmpeg could not capture the converted output.'
-
-  $outputJson = & $ffprobe -v error -show_programs -show_streams -of json $outputFile | ConvertFrom-Json
-  Assert ($LASTEXITCODE -eq 0) 'ffprobe could not read the converted output.'
-  Assert (@($outputJson.programs).Count -eq 2) "Output MPTS contains $(@($outputJson.programs).Count) programs; expected two."
-  $videoCodecs = @($outputJson.streams | Where-Object { $_.codec_type -eq 'video' } | ForEach-Object { $_.codec_name } | Select-Object -Unique)
+  $outputProbe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = 'udp://127.0.0.1:16501' } | ConvertTo-Json) -TimeoutSec 35
+  $outputPrograms = @($outputProbe.programs)
+  Assert ($outputPrograms.Count -eq 2) "Output MPTS contains $($outputPrograms.Count) programs; expected two."
+  $videoCodecs = @($outputProbe.programs | ForEach-Object { $_.video_codec } | Select-Object -Unique)
   Assert (($videoCodecs.Count -eq 1) -and ($videoCodecs[0] -eq 'mpeg2video')) "Expected MPEG-2 video in output; found $($videoCodecs -join ', ')."
-  Write-Host 'PASS: packaged EXE check, WebView2 desktop window, API probe, two-program MPTS conversion, and output inspection.'
+  Write-Host 'PASS: packaged EXE check, WebView2 desktop window, API probe, two-program MPTS conversion, and output probe.'
 }
 finally {
-  foreach ($process in @($captureProcess, $appProcess, $feedProcess, $uiProcess)) {
+  foreach ($process in @($appProcess, $feedProcess, $uiProcess)) {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
   }
 }
