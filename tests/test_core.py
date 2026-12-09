@@ -4,6 +4,7 @@ from pathlib import Path
 
 from transcore.config import ConfigError, load_config
 from transcore.ffcmd import _prepare_input, _prepare_output, build_mpts_command
+from transcore.app import create_app
 
 
 class ConfigTests(unittest.TestCase):
@@ -51,6 +52,26 @@ channels:
   - {id: two, input: in.ts, output: out.ts, service_id: 101}
 """))
 
+    def test_validates_and_stores_selected_local_interface(self):
+        cfg = load_config(self.write_config("""
+channels:
+  - id: news
+    input: udp://@239.1.1.1:5000
+    output: udp://239.1.1.2:6000
+    local_address: 192.168.10.20
+"""))
+        self.assertEqual(cfg.channels[0].local_address, "192.168.10.20")
+
+    def test_rejects_invalid_local_interface(self):
+        with self.assertRaisesRegex(ConfigError, "IPv4 address"):
+            load_config(self.write_config("""
+channels:
+  - id: bad
+    input: udp://@239.1.1.1:5000
+    output: udp://239.1.1.2:6000
+    local_address: not-an-ip
+"""))
+
 
 class FfmpegCommandTests(unittest.TestCase):
     def setUp(self):
@@ -59,8 +80,8 @@ class FfmpegCommandTests(unittest.TestCase):
         self.config_path = Path(temp.name) / "channels.yaml"
         self.config_path.write_text("""
 channels:
-  - {id: news, input: udp://239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, video_stream_index: 0, audio_stream_index: 1}
-  - {id: sports, name: Sports, input: udp://239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, video_stream_index: 2, audio_stream_index: 3}
+  - {id: news, input: udp://239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, local_address: 192.168.10.20, video_stream_index: 0, audio_stream_index: 1}
+  - {id: sports, name: Sports, input: udp://239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, local_address: 192.168.10.20, video_stream_index: 2, audio_stream_index: 3}
 """, encoding="utf-8")
 
     def test_udp_urls_are_normalized_and_receive_options_added(self):
@@ -68,6 +89,16 @@ channels:
                          "udp://239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1")
         self.assertEqual(_prepare_output("UDP://239.1.1.2:6000"),
                          "udp://239.1.1.2:6000?pkt_size=1316")
+        self.assertEqual(_prepare_output("UDP://@239.1.1.2:6000"),
+                         "udp://239.1.1.2:6000?pkt_size=1316")
+
+    def test_selected_interface_is_added_to_input_and_output(self):
+        self.assertEqual(
+            _prepare_input("udp://@239.1.1.1:5000", "192.168.10.20"),
+            "udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20")
+        self.assertEqual(
+            _prepare_output("udp://239.1.1.2:6000?ttl=8", "192.168.10.20"),
+            "udp://239.1.1.2:6000?ttl=8&pkt_size=1316&localaddr=192.168.10.20")
 
     def test_mpts_maps_distinct_streams_and_programs(self):
         cfg = load_config(self.config_path)
@@ -76,7 +107,21 @@ channels:
         self.assertIn("0:2", command)
         self.assertIn("0:3", command)
         self.assertIn("title=Sports:program_num=102:st=2:st=3", command)
-        self.assertIn("udp://239.1.1.2:6000?pkt_size=1316", command)
+        self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", command)
+        self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.10.20", command)
+
+
+class NetworkInterfaceApiTests(unittest.TestCase):
+    def test_lists_active_non_loopback_ipv4_interfaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "channels.yaml"
+            path.write_text("channels: []\n", encoding="utf-8")
+            app, _, _ = create_app(str(path))
+            response = app.test_client().get("/api/interfaces")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("interfaces", response.get_json())
+        for interface in response.get_json()["interfaces"]:
+            self.assertNotEqual(interface["address"], "127.0.0.1")
 
 if __name__ == "__main__":
     unittest.main()

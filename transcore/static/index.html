@@ -90,6 +90,8 @@
   .source-fields { display:grid; grid-template-columns:1fr 1fr auto; gap:10px; align-items:end; }
   .source-fields label { display:grid; gap:4px; font-weight:600; }
   .source-fields input { font:inherit; padding:8px; }
+  .source-fields .netif { grid-column:1 / -1; }
+  .source-fields small { font-weight:400; color:var(--muted); }
   footer { margin-top: 14px; color: var(--muted); font-size: 13px; }
   @media (prefers-reduced-motion: no-preference) { .meter span { transition: width .4s ease; } }
 </style>
@@ -126,6 +128,10 @@
       <label>Input MPTS / multicast URL<input id="fIn" required placeholder="udp://@239.10.1.1:5000" autocomplete="off"></label>
       <label>Combined MPEG-2 output URL<input id="fOut" required placeholder="udp://239.20.1.1:5000" autocomplete="off"></label>
       <button type="button" id="probeBtn">Find programs</button>
+      <label class="netif">Network interface for input and output
+        <select id="fLocalAddress"><option value="">Automatic (Windows routing)</option></select>
+        <small>Choose the Ethernet IPv4 address connected to the multicast network. Used for both receiving and sending.</small>
+      </label>
     </div>
     <div id="programBox" class="program-box" hidden></div>
     <div id="editFields" hidden>
@@ -280,6 +286,19 @@ async function postJson(url, method, body) {
   if (!response.ok) throw Error(data.error || 'Request failed');
   return data;
 }
+async function loadNetworkInterfaces() {
+  if ($('#fLocalAddress').options.length > 1) return;
+  try {
+    const data = await call('/api/interfaces');
+    const select = $('#fLocalAddress');
+    for (const iface of (data?.interfaces || [])) {
+      const option = document.createElement('option');
+      option.value = iface.address;
+      option.textContent = `${iface.name} — ${iface.address}`;
+      select.appendChild(option);
+    }
+  } catch (e) {}
+}
 function beginEdit(c) {
   editingChannel = c;
   $('#dlgTitle').textContent = 'Edit program encoding';
@@ -302,7 +321,10 @@ function syncEditVbrBounds() {
 $('#editType').onchange = syncEditVbrBounds;
 $('#editKbps').onchange = syncEditVbrBounds;
 function beginAdd() {
+  const selectedInterface = $('#fLocalAddress').value;
   editingChannel = null; $('#form').reset(); probedPrograms = [];
+  $('#fLocalAddress').value = selectedInterface;
+  loadNetworkInterfaces();
   $('#dlgTitle').textContent = 'Add input and select programs';
   $('#sourceFields').hidden = false; $('#programBox').hidden = true; $('#editFields').hidden = true;
   $('#submitBtn').textContent = 'Add selected programs and start';
@@ -319,7 +341,7 @@ function renderPrograms(programs) {
 }
 $('#probeBtn').onclick = async () => {
   $('#formErr').textContent = 'Listening for input programs…'; $('#probeBtn').disabled = true;
-  try { const data = await postJson('/api/probe','POST',{input:$('#fIn').value}); renderPrograms(data.programs); $('#formErr').textContent = `Found ${data.programs.length} video program(s). Select the services to convert.`; }
+  try { const data = await postJson('/api/probe','POST',{input:$('#fIn').value,local_address:$('#fLocalAddress').value}); renderPrograms(data.programs); $('#formErr').textContent = `Found ${data.programs.length} video program(s). Select the services to convert.`; }
   catch (err) { $('#formErr').textContent = err.message; }
   finally { $('#probeBtn').disabled = false; }
 };
@@ -335,7 +357,7 @@ $('#form').addEventListener('submit', async e => {
       const rows = [...$('#programBox tbody').rows].filter(r=>r.querySelector('.use').checked);
       if (!rows.length) throw Error('Select at least one program.');
       const programs = rows.map(r=>{const p=probedPrograms[Number(r.dataset.index)];return {...p,name:r.querySelector('.name').value,service_id:r.querySelector('.sid').value,type:r.querySelector('.type').value,rate_mode:r.querySelector('.mode').value,video_kbps:r.querySelector('.kbps').value};});
-      await postJson('/api/channels/batch','POST',{input:$('#fIn').value,output:$('#fOut').value,programs});
+      await postJson('/api/channels/batch','POST',{input:$('#fIn').value,output:$('#fOut').value,local_address:$('#fLocalAddress').value,programs});
     }
     dlg.close(); refresh();
   } catch (err) { $('#formErr').textContent = err.message; }
@@ -353,6 +375,7 @@ $('#form').addEventListener('submit', async e => {
 })();
 refresh();
 setInterval(refresh, 2000);
+loadNetworkInterfaces();
 </script>
 </body>
 </html>

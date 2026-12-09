@@ -17,7 +17,7 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Build exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
       - name: Download FFmpeg
         shell: pwsh
         run: ./download_ffmpeg.ps1 -Destination "dist/TransCore/ffmpeg"

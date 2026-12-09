@@ -264,19 +264,19 @@ class ChannelHandle:
 class Supervisor:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.groups: dict[tuple[str, str], MuxWorker] = {}
+        self.groups: dict[tuple[str, str, str], MuxWorker] = {}
         self.workers: dict[str, ChannelHandle] = {}
         self._rebuild_groups()
 
     @staticmethod
-    def _key(ch: Channel) -> tuple[str, str]:
-        return ch.input, ch.output
+    def _key(ch: Channel) -> tuple[str, str, str]:
+        return ch.input, ch.output, ch.local_address
 
     def _rebuild_groups(self) -> None:
         old_groups = self.groups
         self.groups = {}
         self.workers = {}
-        by_key: dict[tuple[str, str], list[Channel]] = {}
+        by_key: dict[tuple[str, str, str], list[Channel]] = {}
         for ch in self.cfg.channels:
             by_key.setdefault(self._key(ch), []).append(ch)
         for key, channels in by_key.items():

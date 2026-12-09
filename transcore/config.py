@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import os
 import shutil
 import sys
@@ -53,6 +54,16 @@ class ConfigError(ValueError):
     pass
 
 
+def normalize_local_address(value: Any) -> str:
+    """Validate the optional IPv4 address used to bind UDP multicast I/O."""
+    if value in (None, ""):
+        return ""
+    try:
+        return str(ipaddress.IPv4Address(str(value).strip()))
+    except ipaddress.AddressValueError as exc:
+        raise ConfigError(f"local network interface must be an IPv4 address (got {value!r})") from exc
+
+
 @dataclass
 class Channel:
     id: str
@@ -61,6 +72,7 @@ class Channel:
     output: str
     profile: dict[str, Any]
     service_id: int
+    local_address: str = ""
     program_id: int | None = None
     video_stream_index: int = 0
     audio_stream_index: int | None = 1
@@ -151,7 +163,9 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
 
     return Channel(
         id=cid, name=ch.get("name", cid), input=ch["input"], output=ch["output"],
-        profile=base, service_id=sid, autostart=bool(ch.get("autostart", True)),
+        profile=base, service_id=sid,
+        local_address=normalize_local_address(ch.get("local_address")),
+        autostart=bool(ch.get("autostart", True)),
         video_pid=ch.get("video_pid"), audio_pid=ch.get("audio_pid"),
         pmt_pid=ch.get("pmt_pid"), provider=ch.get("provider", ""), raw=dict(ch),
         program_id=int(ch["program_id"]) if ch.get("program_id") is not None else None,

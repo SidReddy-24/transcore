@@ -6,6 +6,7 @@ import atexit
 import json
 import logging
 import os
+import socket
 import shutil
 import signal
 import subprocess
@@ -14,10 +15,11 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 
-from .config import APP_DIR, ConfigError, load_config
+from .config import APP_DIR, ConfigError, load_config, normalize_local_address
 from .ffcmd import _prepare_input
 from .ha import HAManager
 from .supervisor import Supervisor
+import psutil
 
 if getattr(sys, "frozen", False):
     STATIC = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "transcore" / "static"
@@ -42,6 +44,23 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         if not w:
             abort(404)
         return w
+
+    @app.get("/api/interfaces")
+    def network_interfaces():
+        stats = psutil.net_if_stats()
+        interfaces = []
+        for name, addresses in psutil.net_if_addrs().items():
+            state = stats.get(name)
+            if not state or not state.isup:
+                continue
+            for address in addresses:
+                if address.family != socket.AF_INET:
+                    continue
+                if address.address.startswith(("127.", "169.254.")):
+                    continue
+                interfaces.append({"name": name, "address": address.address})
+        interfaces.sort(key=lambda item: (item["name"].lower(), item["address"]))
+        return jsonify({"interfaces": interfaces})
 
     @app.get("/")
     def index():
@@ -76,6 +95,7 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
             "input": (d.get("input") or "").strip(),
             "output": (d.get("output") or "").strip(),
             "service_id": 1000 + n,
+            "local_address": d.get("local_address", ""),
             "overrides": over,
         }
         try:
@@ -91,6 +111,10 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         guard()
         data = request.get_json(silent=True) or {}
         source = str(data.get("input", "")).strip()
+        try:
+            local_address = normalize_local_address(data.get("local_address"))
+        except ConfigError as exc:
+            return jsonify({"error": str(exc)}), 400
         if not source:
             return jsonify({"error": "Enter the input stream URL first."}), 400
         ffprobe = Path(sup.cfg.ffmpeg).with_name("ffprobe.exe" if sys.platform == "win32" else "ffprobe")
@@ -101,7 +125,7 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
             ffprobe = Path(discovered)
         command = [str(ffprobe), "-v", "error", "-analyzeduration", "8000000",
                    "-probesize", "8000000", "-show_programs", "-show_streams",
-                   "-of", "json", "-i", _prepare_input(source)]
+                   "-of", "json", "-i", _prepare_input(source, local_address)]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=30)
             if result.returncode:
@@ -148,6 +172,7 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
                 "id": str(item.get("id", "")).strip(),
                 "name": str(item.get("name", "")).strip(),
                 "input": source, "output": output,
+                "local_address": data.get("local_address", ""),
                 "program_id": int(item["program_id"]),
                 "video_stream_index": int(item["video_stream_index"]),
                 "audio_stream_index": (int(item["audio_stream_index"])

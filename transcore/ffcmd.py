@@ -25,21 +25,48 @@ def _normalise_url(url: str) -> str:
     return url
 
 
-def _prepare_input(url: str) -> str:
-    """Add robust receive options for UDP inputs (large buffer, no abort on overrun)."""
+def _udp_options(url: str, options: dict[str, str]) -> str:
+    """Add or replace UDP URL options without dropping caller-supplied options."""
     url = _normalise_url(url)
     p = urlparse(url)
-    if p.scheme == "udp" and "?" not in url:
-        return f"{url}?fifo_size=5000000&overrun_nonfatal=1&reuse=1"
-    return url
+    if p.scheme != "udp":
+        return url
+    base, _, query = url.partition("?")
+    parts = [part for part in query.split("&") if part]
+    for key, value in options.items():
+        found = False
+        updated = []
+        for part in parts:
+            if part.split("=", 1)[0] == key:
+                if not found:
+                    updated.append(f"{key}={value}")
+                    found = True
+            else:
+                updated.append(part)
+        if not found:
+            updated.append(f"{key}={value}")
+        parts = updated
+    return base + ("?" + "&".join(parts) if parts else "")
 
 
-def _prepare_output(url: str) -> str:
+def _prepare_input(url: str, local_address: str = "") -> str:
+    """Join UDP multicast on the selected interface and set safe receive buffers."""
+    options = {"fifo_size": "5000000", "overrun_nonfatal": "1", "reuse": "1"}
+    if local_address:
+        options["localaddr"] = local_address
+    return _udp_options(url, options)
+
+
+def _prepare_output(url: str, local_address: str = "") -> str:
     url = _normalise_url(url)
-    p = urlparse(url)
-    if p.scheme == "udp" and "?" not in url:
-        return f"{url}?pkt_size=1316"
-    return url
+    # FFmpeg's @ prefix means "join this group" on receive; output destinations
+    # must name the multicast group directly.
+    if url.startswith("udp://@"):
+        url = "udp://" + url[len("udp://@"):]
+    options = {"pkt_size": "1316"}
+    if local_address:
+        options["localaddr"] = local_address
+    return _udp_options(url, options)
 
 
 def build_command(ch: Channel, ffmpeg: str = "ffmpeg") -> list[str]:
@@ -57,13 +84,15 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
         raise ValueError("at least one channel is required")
     source = channels[0].input
     destination = channels[0].output
-    if any(ch.input != source or ch.output != destination for ch in channels):
+    local_address = channels[0].local_address
+    if any(ch.input != source or ch.output != destination
+           or ch.local_address != local_address for ch in channels):
         raise ValueError("all channels in an MPTS must share one input and output")
 
     cmd = [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats",
         "-progress", "pipe:1", "-fflags", "+genpts+discardcorrupt",
-        "-i", _prepare_input(source),
+        "-i", _prepare_input(source, local_address),
     ]
     maps: list[tuple[Channel, int, int | None, int, int | None]] = []
     out_stream = 0
@@ -131,5 +160,5 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
                      + (int(ch.profile["audio_kbps"]) if aud is not None else 0)) * 1000
                     for ch, _, aud, _, _ in maps)
         cmd += ["-muxrate", str(int(total * 1.09))]
-    cmd += ["-f", "mpegts", _prepare_output(destination)]
+    cmd += ["-f", "mpegts", _prepare_output(destination, local_address)]
     return cmd
