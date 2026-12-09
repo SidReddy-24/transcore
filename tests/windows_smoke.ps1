@@ -89,7 +89,7 @@ channels: []
   }
   Assert $windowFound ($windowFailure ?? 'The packaged executable did not create its TransCore desktop window within 45 seconds.')
   $dashboard = Invoke-WebRequest 'http://127.0.0.1:18081/' -TimeoutSec 5
-  Assert ($dashboard.Content.Contains('Network interface for input and output')) 'The packaged dashboard is missing its interface selector.'
+  Assert ($dashboard.Content.Contains('Input network interface') -and $dashboard.Content.Contains('Output network interface')) 'The packaged dashboard is missing separate input and output interface selectors.'
   $availableInterfaces = Invoke-RestMethod 'http://127.0.0.1:18081/api/interfaces' -TimeoutSec 5
   Assert (@($availableInterfaces.interfaces).Count -gt 0) 'The packaged app did not discover an active LAN IPv4 interface.'
   Stop-Process -Id $uiProcess.Id -Force -ErrorAction SilentlyContinue
@@ -129,7 +129,7 @@ channels: []
   Assert $ready 'Packaged TransCore API did not become ready.'
   $info = Invoke-RestMethod "$baseUrl/api/info" -TimeoutSec 5
   Assert $info.ffmpeg_ok 'TransCore API could not launch its bundled FFmpeg.'
-  $probe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = 'udp://127.0.0.1:16500'; local_address = '127.0.0.1' } | ConvertTo-Json)
+  $probe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = 'udp://127.0.0.1:16500'; input_local_address = '127.0.0.1' } | ConvertTo-Json)
   $programs = @($probe.programs)
   Assert ($programs.Count -eq 2) "Input probe found $($programs.Count) programs; expected two."
 
@@ -143,7 +143,7 @@ channels: []
     }
     $serviceId++
   }
-  $body = @{ input = 'udp://127.0.0.1:16500'; output = 'udp://127.0.0.1:16501'; local_address = '127.0.0.1'; programs = $entries } | ConvertTo-Json -Depth 8
+  $body = @{ input = 'udp://127.0.0.1:16500'; output = 'udp://127.0.0.1:16501'; input_local_address = '127.0.0.1'; output_local_address = '127.0.0.1'; programs = $entries } | ConvertTo-Json -Depth 8
   $added = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/channels/batch" -ContentType 'application/json' -Body $body
   Assert (@($added.channels).Count -eq 2) 'TransCore did not create both selected output services.'
 

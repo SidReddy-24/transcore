@@ -95,7 +95,8 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
             "input": (d.get("input") or "").strip(),
             "output": (d.get("output") or "").strip(),
             "service_id": 1000 + n,
-            "local_address": d.get("local_address", ""),
+            "input_local_address": d.get("input_local_address", d.get("local_address", "")),
+            "output_local_address": d.get("output_local_address", d.get("local_address", "")),
             "overrides": over,
         }
         try:
@@ -112,7 +113,8 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         data = request.get_json(silent=True) or {}
         source = str(data.get("input", "")).strip()
         try:
-            local_address = normalize_local_address(data.get("local_address"))
+            input_local_address = normalize_local_address(
+                data.get("input_local_address", data.get("local_address")))
         except ConfigError as exc:
             return jsonify({"error": str(exc)}), 400
         if not source:
@@ -125,7 +127,7 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
             ffprobe = Path(discovered)
         command = [str(ffprobe), "-v", "error", "-analyzeduration", "8000000",
                    "-probesize", "8000000", "-show_programs", "-show_streams",
-                   "-of", "json", "-i", _prepare_input(source, local_address)]
+                   "-of", "json", "-i", _prepare_input(source, input_local_address)]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=30)
             if result.returncode:
@@ -167,12 +169,14 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         if not source or not output or not raw_programs:
             return jsonify({"error": "Input, output, and at least one selected program are required."}), 400
         entries = []
+        legacy_local_address = data.get("local_address", "")
         for item in raw_programs:
             entries.append({
                 "id": str(item.get("id", "")).strip(),
                 "name": str(item.get("name", "")).strip(),
                 "input": source, "output": output,
-                "local_address": data.get("local_address", ""),
+                "input_local_address": data.get("input_local_address", legacy_local_address),
+                "output_local_address": data.get("output_local_address", legacy_local_address),
                 "program_id": int(item["program_id"]),
                 "video_stream_index": int(item["video_stream_index"]),
                 "audio_stream_index": (int(item["audio_stream_index"])

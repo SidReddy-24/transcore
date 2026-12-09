@@ -29,7 +29,7 @@ flowchart LR
 
 1. Launch the packaged Windows app. It opens in a native window. The local Flask service runs behind that window; the operator does not need to open a browser.
 2. Enter the source transport stream URL and the destination URL for the combined MPEG-2 MPTS.
-3. Choose the Ethernet IPv4 interface for both input and output, or leave **Automatic** for Windows routing. An explicit selection binds FFmpeg to that interface when it joins the input multicast group and sends the output multicast.
+3. Choose the input and output Ethernet IPv4 interfaces independently, or leave either set to **Automatic** for Windows routing. The input selection binds FFmpeg when it joins the source multicast group; the output selection binds the interface used to send the output multicast.
 4. Select **Find programs**. `ffprobe` listens to the source and returns services that contain video. The app proposes the service name and source program ID.
 5. Select the services to convert. For each one, choose its output service ID, SD or HD profile, CBR or VBR, and target bitrate.
 6. TransCore writes the selected service configuration and starts one FFmpeg process for that source/destination pair.

@@ -52,7 +52,19 @@ channels:
   - {id: two, input: in.ts, output: out.ts, service_id: 101}
 """))
 
-    def test_validates_and_stores_selected_local_interface(self):
+    def test_validates_and_stores_separate_local_interfaces(self):
+        cfg = load_config(self.write_config("""
+channels:
+  - id: news
+    input: udp://@239.1.1.1:5000
+    output: udp://239.1.1.2:6000
+    input_local_address: 192.168.10.20
+    output_local_address: 192.168.20.30
+"""))
+        self.assertEqual(cfg.channels[0].input_local_address, "192.168.10.20")
+        self.assertEqual(cfg.channels[0].output_local_address, "192.168.20.30")
+
+    def test_legacy_interface_setting_populates_both_directions(self):
         cfg = load_config(self.write_config("""
 channels:
   - id: news
@@ -60,7 +72,8 @@ channels:
     output: udp://239.1.1.2:6000
     local_address: 192.168.10.20
 """))
-        self.assertEqual(cfg.channels[0].local_address, "192.168.10.20")
+        self.assertEqual(cfg.channels[0].input_local_address, "192.168.10.20")
+        self.assertEqual(cfg.channels[0].output_local_address, "192.168.10.20")
 
     def test_rejects_invalid_local_interface(self):
         with self.assertRaisesRegex(ConfigError, "IPv4 address"):
@@ -80,8 +93,8 @@ class FfmpegCommandTests(unittest.TestCase):
         self.config_path = Path(temp.name) / "channels.yaml"
         self.config_path.write_text("""
 channels:
-  - {id: news, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, local_address: 192.168.10.20, video_stream_index: 0, audio_stream_index: 1}
-  - {id: sports, name: Sports, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, local_address: 192.168.10.20, video_stream_index: 2, audio_stream_index: 3}
+  - {id: news, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, input_local_address: 192.168.10.20, output_local_address: 192.168.20.30, video_stream_index: 0, audio_stream_index: 1}
+  - {id: sports, name: Sports, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, input_local_address: 192.168.10.20, output_local_address: 192.168.20.30, video_stream_index: 2, audio_stream_index: 3}
 """, encoding="utf-8")
 
     def test_udp_urls_are_normalized_and_receive_options_added(self):
@@ -108,7 +121,7 @@ channels:
         self.assertIn("0:3", command)
         self.assertIn("title=Sports:program_num=102:st=2:st=3", command)
         self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", command)
-        self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.10.20", command)
+        self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.20.30", command)
 
 
 class NetworkInterfaceApiTests(unittest.TestCase):

@@ -72,7 +72,8 @@ class Channel:
     output: str
     profile: dict[str, Any]
     service_id: int
-    local_address: str = ""
+    input_local_address: str = ""
+    output_local_address: str = ""
     program_id: int | None = None
     video_stream_index: int = 0
     audio_stream_index: int | None = 1
@@ -164,7 +165,10 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
     return Channel(
         id=cid, name=ch.get("name", cid), input=ch["input"], output=ch["output"],
         profile=base, service_id=sid,
-        local_address=normalize_local_address(ch.get("local_address")),
+        input_local_address=normalize_local_address(
+            ch.get("input_local_address", ch.get("local_address"))),
+        output_local_address=normalize_local_address(
+            ch.get("output_local_address", ch.get("local_address"))),
         autostart=bool(ch.get("autostart", True)),
         video_pid=ch.get("video_pid"), audio_pid=ch.get("audio_pid"),
         pmt_pid=ch.get("pmt_pid"), provider=ch.get("provider", ""), raw=dict(ch),

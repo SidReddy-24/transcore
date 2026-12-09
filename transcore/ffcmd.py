@@ -84,15 +84,17 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
         raise ValueError("at least one channel is required")
     source = channels[0].input
     destination = channels[0].output
-    local_address = channels[0].local_address
+    input_local_address = channels[0].input_local_address
+    output_local_address = channels[0].output_local_address
     if any(ch.input != source or ch.output != destination
-           or ch.local_address != local_address for ch in channels):
-        raise ValueError("all channels in an MPTS must share one input and output")
+           or ch.input_local_address != input_local_address
+           or ch.output_local_address != output_local_address for ch in channels):
+        raise ValueError("all channels in an MPTS must share input, output, and their network interfaces")
 
     cmd = [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats",
         "-progress", "pipe:1", "-fflags", "+genpts+discardcorrupt",
-        "-i", _prepare_input(source, local_address),
+        "-i", _prepare_input(source, input_local_address),
     ]
     maps: list[tuple[Channel, int, int | None, int, int | None]] = []
     out_stream = 0
@@ -160,5 +162,5 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
                      + (int(ch.profile["audio_kbps"]) if aud is not None else 0)) * 1000
                     for ch, _, aud, _, _ in maps)
         cmd += ["-muxrate", str(int(total * 1.09))]
-    cmd += ["-f", "mpegts", _prepare_output(destination, local_address)]
+    cmd += ["-f", "mpegts", _prepare_output(destination, output_local_address)]
     return cmd
