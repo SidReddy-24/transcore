@@ -156,7 +156,7 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
         pmt_pid=ch.get("pmt_pid"), provider=ch.get("provider", ""), raw=dict(ch),
         program_id=int(ch["program_id"]) if ch.get("program_id") is not None else None,
         video_stream_index=int(ch.get("video_stream_index", 0)),
-        audio_stream_index=(int(ch["audio_stream_index"])
+        audio_stream_index=(int(ch.get("audio_stream_index", 1))
                             if ch.get("audio_stream_index", 1) is not None else None),
     )
 
