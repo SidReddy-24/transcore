@@ -18,11 +18,7 @@ jobs:
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
       - name: Download FFmpeg
         shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
-          Expand-Archive ffmpeg.zip ffmpeg_tmp
-          $d = Get-ChildItem ffmpeg_tmp -Directory | Select-Object -First 1
-          Move-Item $d.FullName dist/TransCore/ffmpeg
+        run: ./download_ffmpeg.ps1 -Destination "dist/TransCore/ffmpeg"
       - name: Add helper files
         shell: pwsh
         run: |

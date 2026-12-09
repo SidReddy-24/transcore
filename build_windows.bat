@@ -15,7 +15,7 @@ if exist build rmdir /s /q build
 if errorlevel 1 ( echo Build failed. & pause & exit /b 1 )
 if not exist ffmpeg\bin\ffmpeg.exe (
   echo Downloading FFmpeg ...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference=SilentlyContinue; Invoke-WebRequest -Uri https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip; Expand-Archive -Force ffmpeg.zip ffmpeg_tmp; $d = Get-ChildItem ffmpeg_tmp -Directory | Select-Object -First 1; Move-Item $d.FullName ffmpeg; Remove-Item ffmpeg.zip; Remove-Item ffmpeg_tmp -Recurse"
+  powershell -NoProfile -ExecutionPolicy Bypass -File download_ffmpeg.ps1 -Destination ffmpeg
 )
 if not exist ffmpeg\bin\ffmpeg.exe ( echo FFmpeg missing. Put ffmpeg\bin\ffmpeg.exe here and run again. & pause & exit /b 1 )
 xcopy /E /I /Y ffmpeg dist\TransCore\ffmpeg >nul
