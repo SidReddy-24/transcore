@@ -14,6 +14,8 @@ jobs:
           python-version: "3.11"
       - name: Install packages
         run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
       - name: Build exe
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" run_transcore.py
       - name: Download FFmpeg
@@ -31,6 +33,9 @@ jobs:
       - name: Add WebView2 setup helper
         shell: pwsh
         run: Copy-Item Install-WebView2.bat dist/TransCore/
+      - name: Test packaged Windows application
+        shell: pwsh
+        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/TransCore"
       - uses: actions/upload-artifact@v4
         with:
           name: TransCore-windows
