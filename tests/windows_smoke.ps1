@@ -58,8 +58,8 @@ try {
   Assert (Test-Path $ffmpeg) 'Bundled ffmpeg.exe is missing.'
   Assert (Test-Path $ffprobe) 'Bundled ffprobe.exe is missing.'
 
-  & $exe --check
-  Assert ($LASTEXITCODE -eq 0) "Packaged TransCore --check failed with exit code $LASTEXITCODE."
+  $checkProcess = Start-Process -FilePath $exe -ArgumentList '--check' -WorkingDirectory $AppDirectory -PassThru -Wait
+  Assert ($checkProcess.ExitCode -eq 0) "Packaged TransCore --check failed with exit code $($checkProcess.ExitCode)."
   & $ffmpeg -hide_banner -version
   Assert ($LASTEXITCODE -eq 0) 'Bundled FFmpeg did not start.'
   & $ffprobe -hide_banner -version
