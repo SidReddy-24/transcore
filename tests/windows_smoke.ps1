@@ -112,7 +112,7 @@ server:
 ffmpeg: '$($ffmpeg.Replace('\', '/'))'
 channels: []
 "@ | Set-Content -Path $config -Encoding UTF8
-  $feedProcess = Start-Process -FilePath $ffmpeg -ArgumentList @('-hide_banner', '-loglevel', 'error', '-re', '-stream_loop', '-1', '-i', $sourceFile, '-c', 'copy', '-f', 'mpegts', 'udp://127.0.0.1:16500?pkt_size=1316') -WorkingDirectory $AppDirectory -PassThru
+  $feedProcess = Start-Process -FilePath $ffmpeg -ArgumentList @('-hide_banner', '-loglevel', 'error', '-re', '-stream_loop', '-1', '-i', $sourceFile, '-map', '0', '-c', 'copy', '-f', 'mpegts', 'udp://127.0.0.1:16500?pkt_size=1316') -WorkingDirectory $AppDirectory -PassThru
   Start-Sleep -Seconds 2
   $appProcess = Start-Process -FilePath $exe -ArgumentList @('--config', $config, '--no-browser') -WorkingDirectory $AppDirectory -PassThru
 
