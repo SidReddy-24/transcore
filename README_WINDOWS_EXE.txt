@@ -5,7 +5,7 @@ TransCore Windows desktop app
    in the downloaded ZIP's Properties, select it before extracting.
 2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run
    Install-WebView2.bat once. Internet access is required for installation.
-3. Double-click TransCore.exe. If Windows reports a Python.Runtime.dll or
+3. Double-click TransCore.exe. The included demo license starts its 72-hour timer on first launch and is tied to this Windows installation. The remaining demo time and PC ID appear in the app. Keep the original TransCore.license file beside TransCore.exe; do not delete it. If Windows reports a Python.Runtime.dll or
    Python.NET startup error, use Start-TransCore.bat; it clears Windows' download
    block from the bundled runtime files and launches the same native desktop app.
    The dashboard does not open an external browser. Keep the app open while channels run.
@@ -25,3 +25,15 @@ See ARCHITECTURE.md for the full media and application workflow.
 Input program discovery requires an accessible, unencrypted MPEG transport
 stream that exposes its services/program table. If no programs appear, check
 multicast routing, interface selection, firewall settings, and input URL.
+
+
+Demo and paid licensing
+-----------------------
+The demo works for 72 hours from first launch. TransCore stores its activation
+record in the Windows user profile and registry, protected with Windows DPAPI,
+so restarting the app does not restart the trial. The computer clock must not
+be moved backwards. After expiry, encoding controls are disabled and running
+channels are stopped. To activate a purchase, obtain a paid TransCore.license
+file from the vendor, replace the demo file beside TransCore.exe, and restart.
+Paid licenses are bound to the PC ID shown in the app. For a machine change,
+request a reissued license.

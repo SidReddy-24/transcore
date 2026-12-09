@@ -48,3 +48,9 @@ that channel capacity without a hardware benchmark.
 Pushing to `main` builds the Windows folder in GitHub Actions and uploads a
 `TransCore-windows` artifact. The artifact contains the executable, FFmpeg,
 ffprobe, configuration, manual, and WebView2 runtime bootstrapper.
+
+## Demo and paid licensing
+
+The packaged Windows app includes a signed 72-hour demo license. Its clock starts on the first app launch and persists across restarts in the Windows profile and registry using DPAPI. Expiry disables encoding actions and stops channels. The dashboard displays remaining time and the PC ID. After purchase, replace `TransCore.license` beside `TransCore.exe` with the machine-bound paid license and restart the app.
+
+Paid license signing is an issuer-only operation. Keep `.private/TransCore-license-private.pem` offline and out of GitHub releases. Install project requirements on the issuer computer, then run `python tools/issue_license.py paid --machine-id <PC-ID> --output TransCore.license`. Add `--expires-on YYYY-MM-DD` for a dated license. The customer shares only the PC ID visible in TransCore and receives the generated license file. The public verification key is bundled in the app; the private signing key is never packaged.

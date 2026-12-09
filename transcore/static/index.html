@@ -78,8 +78,10 @@
         border-radius: 6px; border: 1px solid var(--rule); background: var(--panel); }
   #ha.active { border-left: 5px solid var(--ok); } #ha.standby { border-left: 5px solid var(--warn); }
   #ha .t { font-weight: 700; } #ha .m { color: var(--muted); font-size: 14px; flex: 1; min-width: 220px; }
-  #banner { margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; background: var(--fault-bg);
+  #banner, #licenseBanner { margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; background: var(--fault-bg);
             color: var(--fault); font-weight: 600; }
+  #licenseBanner.demo { background: var(--warn-bg); color: var(--warn); }
+  #licenseBanner.paid { background: var(--ok-bg); color: var(--ok); }
   .actions button.del { color: var(--fault); }
   .inline { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .program-box { max-height:48vh; overflow:auto; border:1px solid var(--rule); border-radius:5px; }
@@ -107,6 +109,7 @@
   </div>
 </header>
 <main>
+  <div id="licenseBanner" hidden></div>
   <div id="banner" hidden></div>
   <div id="ha" hidden></div>
   <div class="scroll">
@@ -164,6 +167,7 @@ let token = sessionStorage.getItem('tc_token') || '';
 let lastData = null;
 let probedPrograms = [];
 let editingChannel = null;
+let licenseState = null;
 
 const fmtUp = s => {
   if (!s) return '–';
@@ -207,10 +211,10 @@ function renderRows(chs) {
       <td class="num">${c.restarts}</td>
       <td class="err">${esc(c.last_error)}</td>
       <td><div class="actions">
-        <button data-act="edit">Edit</button>
-        <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}">${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
-        <button data-act="restart">Restart</button>
-        <button data-act="delete" class="del">Delete</button></div></td></tr>`;
+        <button data-act="edit" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Edit</button>
+        <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}" ${licenseState && !licenseState.valid && c.state === 'stopped' ? 'disabled' : ''}>${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
+        <button data-act="restart" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Restart</button>
+        <button data-act="delete" class="del" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Delete</button></div></td></tr>`;
     const log = open.has(c.id) ? `<tr class="log"><td colspan="9"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
     return main + log;
   }).join('');
@@ -244,7 +248,28 @@ async function refreshHA() {
   } catch (e) {}
 }
 
+async function refreshLicense() {
+  try {
+    licenseState = await call('/api/license');
+    if (!licenseState) return;
+    const el = $('#licenseBanner');
+    el.hidden = false;
+    el.className = licenseState.valid ? licenseState.type : '';
+    if (licenseState.type === 'demo' && licenseState.valid) {
+      el.textContent = `Demo license: ${fmtUp(licenseState.remaining_seconds)} remaining (72 hours from first launch). PC ID: ${licenseState.machine_id}. Replace TransCore.license with your paid license file and restart to activate.`;
+    } else if (licenseState.type === 'paid' && licenseState.valid) {
+      el.textContent = `Paid license active${licenseState.expires_at ? ` until ${new Date(licenseState.expires_at * 1000).toLocaleString()}` : ''}. PC ID: ${licenseState.machine_id}.`;
+    } else if (licenseState.valid) {
+      el.hidden = true;
+    } else {
+      el.textContent = `${licenseState.message || 'TransCore license expired.'} Channel processing is disabled. PC ID: ${licenseState.machine_id}.`;
+      $('#addBtn').disabled = true; $('#startAll').disabled = true;
+    }
+  } catch (e) {}
+}
+
 async function refresh() {
+  refreshLicense();
   refreshHA();
   try {
     const d = await call('/api/status');

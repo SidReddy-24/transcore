@@ -11,7 +11,7 @@ if not exist .venv\Scripts\python.exe %PY% -m venv .venv
 if errorlevel 1 ( echo Package install failed. & pause & exit /b 1 )
 if exist dist rmdir /s /q dist
 if exist build rmdir /s /q build
-.venv\Scripts\python.exe -m PyInstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore\static;transcore\static" run_transcore.py
+.venv\Scripts\python.exe -m PyInstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore\static;transcore\static" --add-data "transcore\license_public_key.pem;transcore" run_transcore.py
 if errorlevel 1 ( echo Build failed. & pause & exit /b 1 )
 if not exist ffmpeg\bin\ffmpeg.exe (
   echo Downloading FFmpeg ...
@@ -20,6 +20,7 @@ if not exist ffmpeg\bin\ffmpeg.exe (
 if not exist ffmpeg\bin\ffmpeg.exe ( echo FFmpeg missing. Put ffmpeg\bin\ffmpeg.exe here and run again. & pause & exit /b 1 )
 xcopy /E /I /Y ffmpeg dist\TransCore\ffmpeg >nul
 copy /Y channels.yaml dist\TransCore\channels.yaml >nul
+copy /Y TransCore.license dist\TransCore\TransCore.license >nul
 copy /Y make_test_feed.bat dist\TransCore\ >nul
 copy /Y play_output.bat dist\TransCore\ >nul
 copy /Y README_WINDOWS_EXE.txt dist\TransCore\README.txt >nul

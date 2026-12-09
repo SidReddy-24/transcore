@@ -18,6 +18,7 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 from .config import APP_DIR, ConfigError, load_config, normalize_local_address
 from .ffcmd import _prepare_input
 from .ha import HAManager
+from .licensing import LicenseManager
 from .supervisor import Supervisor
 import psutil
 
@@ -33,6 +34,27 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     ha = HAManager(sup, cfg.ha)
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
     token = os.environ.get("TRANSCORE_TOKEN", "")
+    licensing = LicenseManager(APP_DIR, strict=bool(getattr(sys, "frozen", False)))
+    app.extensions["transcore_license"] = licensing
+    # Start activation on the first packaged launch, even before a user opens a channel.
+    licensing.status()
+
+    @app.before_request
+    def enforce_license():
+        if not licensing.strict or request.method in ("GET", "HEAD", "OPTIONS"):
+            return None
+        # Preserve stop controls after expiry so operators can always take channels off air.
+        if request.path.endswith("/stop") or request.path == "/api/all/stop":
+            return None
+        state = licensing.status()
+        if not state["valid"]:
+            return jsonify({"error": state.get("message") or "A valid TransCore license is required.",
+                            "license": state}), 403
+        return None
+
+    @app.get("/api/license")
+    def license_status():
+        return jsonify(licensing.status())
 
     def guard() -> None:
         """If TRANSCORE_TOKEN is set, every control call must send it."""
@@ -285,13 +307,29 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, OSError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
+    licensing = app.extensions["transcore_license"]
+    license_state = licensing.status()
+    if not license_state["valid"]:
+        print(f"TransCore license error: {license_state.get('message', 'invalid license')}", file=sys.stderr)
+        return 3
     if args.check:
-        print(f"OK: {len(sup.workers)} channels")
+        print(f"OK: {len(sup.workers)} channels; {license_state['type']} license valid")
         return 0
 
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     atexit.register(sup.stop_all)
     ha.decide_initial()
+    if licensing.strict:
+        import threading
+        import time
+        def monitor_license() -> None:
+            while True:
+                time.sleep(5)
+                if not licensing.status()["valid"]:
+                    sup.stop_all()
+                    ha.stop()
+                    return
+        threading.Thread(target=monitor_license, name="transcore-license-monitor", daemon=True).start()
     try:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     except (ValueError, OSError):

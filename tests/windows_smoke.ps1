@@ -54,6 +54,7 @@ public static class TransCoreWindowProbe {
 
 try {
   Assert (Test-Path $exe) 'TransCore.exe is missing from the build output.'
+  Assert (Test-Path (Join-Path $AppDirectory 'TransCore.license')) 'Signed demo license is missing from the build output.'
   Assert (Test-Path $ffmpeg) 'Bundled ffmpeg.exe is missing.'
   Assert (Test-Path $ffprobe) 'Bundled ffprobe.exe is missing.'
 
@@ -127,6 +128,9 @@ channels: []
     try { $null = Invoke-RestMethod "$baseUrl/api/status" -TimeoutSec 2; $ready = $true; break } catch { Start-Sleep -Seconds 1 }
   }
   Assert $ready 'Packaged TransCore API did not become ready.'
+  $license = Invoke-RestMethod "$baseUrl/api/license" -TimeoutSec 5
+  Assert ($license.valid -and $license.type -eq 'demo' -and $license.remaining_seconds -gt 0 -and $license.remaining_seconds -le 259200) 'Packaged app did not activate the signed 72-hour demo license.'
+  Assert ($license.machine_id.Length -eq 32) 'Packaged app did not expose its PC ID for paid-license issuance.'
   $info = Invoke-RestMethod "$baseUrl/api/info" -TimeoutSec 5
   Assert $info.ffmpeg_ok 'TransCore API could not launch its bundled FFmpeg.'
   $probe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = 'udp://127.0.0.1:16500'; input_local_address = '127.0.0.1' } | ConvertTo-Json)
