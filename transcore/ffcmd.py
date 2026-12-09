@@ -1,6 +1,7 @@
 """Builds the ffmpeg command line for one channel (H.264 in -> MPEG-2 TS out)."""
 from __future__ import annotations
 
+import re
 from urllib.parse import urlparse
 
 from .config import Channel
@@ -10,8 +11,23 @@ VBV_MAIN_LEVEL = 1_835_008      # Main Level  (up to 720x576)
 VBV_HIGH_LEVEL = 9_781_248      # High Level  (up to 1920x1080)
 
 
+def _normalise_url(url: str) -> str:
+    """Normalise URL scheme spelling before handing it to FFmpeg.
+
+    FFmpeg protocol names are case-sensitive even though URL schemes are
+    conventionally written case-insensitively. In particular, ``UDP://`` is
+    treated as a filename by FFmpeg and produces "Protocol not found".
+    Also accept the common accidental extra slash in multicast URLs.
+    """
+    url = re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*):", lambda m: m.group(1).lower() + ":", url.strip())
+    if url.startswith("udp:///"):
+        url = "udp://" + url[len("udp:///"):]
+    return url
+
+
 def _prepare_input(url: str) -> str:
     """Add robust receive options for UDP inputs (large buffer, no abort on overrun)."""
+    url = _normalise_url(url)
     p = urlparse(url)
     if p.scheme == "udp" and "?" not in url:
         return f"{url}?fifo_size=5000000&overrun_nonfatal=1&reuse=1"
@@ -19,6 +35,7 @@ def _prepare_input(url: str) -> str:
 
 
 def _prepare_output(url: str) -> str:
+    url = _normalise_url(url)
     p = urlparse(url)
     if p.scheme == "udp" and "?" not in url:
         return f"{url}?pkt_size=1316"
