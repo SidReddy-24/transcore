@@ -80,8 +80,8 @@ class FfmpegCommandTests(unittest.TestCase):
         self.config_path = Path(temp.name) / "channels.yaml"
         self.config_path.write_text("""
 channels:
-  - {id: news, input: udp://239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, local_address: 192.168.10.20, video_stream_index: 0, audio_stream_index: 1}
-  - {id: sports, name: Sports, input: udp://239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, local_address: 192.168.10.20, video_stream_index: 2, audio_stream_index: 3}
+  - {id: news, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, local_address: 192.168.10.20, video_stream_index: 0, audio_stream_index: 1}
+  - {id: sports, name: Sports, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, local_address: 192.168.10.20, video_stream_index: 2, audio_stream_index: 3}
 """, encoding="utf-8")
 
     def test_udp_urls_are_normalized_and_receive_options_added(self):
