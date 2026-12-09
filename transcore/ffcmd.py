@@ -65,26 +65,33 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
         "-progress", "pipe:1", "-fflags", "+genpts+discardcorrupt",
         "-i", _prepare_input(source),
     ]
-    maps: list[tuple[Channel, int, int | None]] = []
+    maps: list[tuple[Channel, int, int | None, int, int | None]] = []
     out_stream = 0
+    video_ordinal = 0
+    audio_ordinal = 0
     for ch in channels:
         vid = out_stream
+        vid_ordinal = video_ordinal
+        video_ordinal += 1
         cmd += ["-map", f"0:{ch.video_stream_index}"]
         out_stream += 1
         aud = None
+        aud_ordinal = None
         if ch.audio_stream_index is not None:
             aud = out_stream
+            aud_ordinal = audio_ordinal
+            audio_ordinal += 1
             cmd += ["-map", f"0:{ch.audio_stream_index}"]
             out_stream += 1
-        maps.append((ch, vid, aud))
+        maps.append((ch, vid, aud, vid_ordinal, aud_ordinal))
 
-    for ch, vid, aud in maps:
+    for ch, vid, aud, vid_ordinal, aud_ordinal in maps:
         p = ch.profile
         vbps = int(p["video_kbps"]) * 1000
         hd = int(p["height"]) > 576
         level = "4" if hd else "8"
         bufsize = VBV_HIGH_LEVEL if hd else VBV_MAIN_LEVEL
-        scope = f"v:{vid}"
+        scope = f"v:{vid_ordinal}"
         cmd += [f"-c:{scope}", "mpeg2video", f"-profile:{scope}", "4",
                 f"-level:{scope}", level,
                 f"-filter:{scope}", ",".join((
@@ -102,16 +109,16 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
             cmd += [f"-b:{scope}", str(vbps), f"-minrate:{scope}", str(vbps),
                     f"-maxrate:{scope}", str(vbps)]
         if aud is not None:
-            ascope = f"a:{aud}"
+            ascope = f"a:{aud_ordinal}"
             ap = p["audio_kbps"] * 1000
             if p["audio_codec"] == "copy":
                 cmd += [f"-c:{ascope}", "copy"]
             else:
                 cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
                         f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
-                        f"-af:{ascope}", "aresample=async=1"]
+                        f"-filter:{ascope}", "aresample=async=1"]
 
-    for ch, vid, aud in maps:
+    for ch, vid, aud, _, _ in maps:
         title = re.sub(r"[:=\r\n]+", " ", ch.name).strip() or f"Program {ch.service_id}"
         args = ["-program", f"title={title}:program_num={ch.service_id}:st={vid}"]
         if aud is not None:
@@ -122,7 +129,7 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
     if all(ch.profile["rate_mode"] == "cbr" and ch.profile.get("cbr_ts") for ch in channels):
         total = sum((int(ch.profile["video_kbps"])
                      + (int(ch.profile["audio_kbps"]) if aud is not None else 0)) * 1000
-                    for ch, _, aud in maps)
+                    for ch, _, aud, _, _ in maps)
         cmd += ["-muxrate", str(int(total * 1.09))]
     cmd += ["-f", "mpegts", _prepare_output(destination)]
     return cmd

@@ -67,6 +67,7 @@ The laptop does not need Python. It does need WebView2 Runtime; the package incl
 ## Resource and capacity notes
 
 - Video transcoding currently uses FFmpeg's software `mpeg2video` encoder. It does not automatically use an NVIDIA GPU. CPU load depends on source resolution, frame rate, deinterlacing, scaling, and number of selected programs.
+- Each output video encoder is capped at one FFmpeg thread by default to avoid one service spawning a full set of worker threads. This can reduce throughput; measure real-time speed on the target hardware.
 - One FFmpeg process per input/output group reduces duplicate input handling and gives FFmpeg one muxer to build a valid MPTS. It does not make many simultaneous software encodes inexpensive.
 - A channel mix is supported only after measuring the target Windows laptop or server. Check that FFmpeg speed remains at or above `1.0x`, and monitor CPU, memory and temperature. The 40–50 service target needs a representative load benchmark before quoting capacity.
 - The first output packet rate for an all-CBR group is based on the sum of video and audio rates plus transport overhead. Mixed CBR/VBR groups do not force a single fixed mux rate.

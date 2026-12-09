@@ -100,7 +100,8 @@ class MuxWorker:
         for current in selected or [ch]:
             pr = current.profile
             top = pr["vbr_max_kbps"] if pr["rate_mode"] == "vbr" else pr["video_kbps"]
-            total += int(top) + int(pr["audio_kbps"])
+            total += int(top) + (int(pr["audio_kbps"])
+                                 if current.audio_stream_index is not None else 0)
         return {
             "id": ch.id, "name": ch.name, "state": state, "input": ch.input,
             "output": ch.output, "program_id": ch.program_id, "service_id": ch.service_id,
