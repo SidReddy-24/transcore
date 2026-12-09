@@ -21,6 +21,7 @@ function Get-WindowTitles {
 
 $sourceFile = Join-Path $temp 'input-mpts.ts'
 $outputFile = Join-Path $temp 'captured-output.ts'
+$feedLog = Join-Path $temp 'input-feeder.log'
 $config = Join-Path $temp 'channels.yaml'
 $uiConfig = Join-Path $temp 'ui.yaml'
 $feedProcess = $null
@@ -100,8 +101,8 @@ channels: []
     -t 30 -map 0:v:0 -map 1:a:0 -map 2:v:0 -map 3:a:0 `
     -c:v libx264 -preset ultrafast -tune zerolatency -b:v 700k -g 25 -pix_fmt yuv420p `
     -c:a aac -b:a 64k `
-    -program 'title=Test News:program_num=101:st=0:st=1' `
-    -program 'title=Test Sports:program_num=102:st=2:st=3' `
+    -program 'title=TestNews:program_num=101:st=0:st=1' `
+    -program 'title=TestSports:program_num=102:st=2:st=3' `
     -f mpegts $sourceFile
   Assert ($LASTEXITCODE -eq 0 -and (Test-Path $sourceFile)) 'Could not generate the synthetic two-program input stream.'
 
@@ -112,8 +113,9 @@ server:
 ffmpeg: '$($ffmpeg.Replace('\', '/'))'
 channels: []
 "@ | Set-Content -Path $config -Encoding UTF8
-  $feedProcess = Start-Process -FilePath $ffmpeg -ArgumentList @('-hide_banner', '-loglevel', 'error', '-re', '-stream_loop', '-1', '-i', $sourceFile, '-map', '0', '-c', 'copy', '-program', 'title=Test News:program_num=101:st=0:st=1', '-program', 'title=Test Sports:program_num=102:st=2:st=3', '-f', 'mpegts', 'udp://127.0.0.1:16500?pkt_size=1316') -WorkingDirectory $AppDirectory -PassThru
+  $feedProcess = Start-Process -FilePath $ffmpeg -ArgumentList @('-hide_banner', '-loglevel', 'error', '-re', '-stream_loop', '-1', '-i', $sourceFile, '-map', '0', '-c', 'copy', '-program', 'title=TestNews:program_num=101:st=0:st=1', '-program', 'title=TestSports:program_num=102:st=2:st=3', '-f', 'mpegts', 'udp://127.0.0.1:16500?pkt_size=1316') -WorkingDirectory $AppDirectory -PassThru -RedirectStandardError $feedLog
   Start-Sleep -Seconds 2
+  Assert (-not $feedProcess.HasExited) "Synthetic IP feeder exited early: $(Get-Content $feedLog -Raw)"
   $appProcess = Start-Process -FilePath $exe -ArgumentList @('--config', $config, '--no-browser') -WorkingDirectory $AppDirectory -PassThru
 
   $baseUrl = 'http://127.0.0.1:18080'
