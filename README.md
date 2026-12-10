@@ -45,9 +45,12 @@ that channel capacity without a hardware benchmark.
 
 ## GitHub build
 
-Pushing to `main` builds the Windows folder in GitHub Actions and uploads a
-`TransCore-windows` artifact. The artifact contains the executable, FFmpeg,
-ffprobe, configuration, manual, and WebView2 runtime bootstrapper.
+Pushing to `main` builds two Windows folders in GitHub Actions. The
+`TransCore-windows-unlicensed-internal` artifact is for internal evaluation
+only; it has no license enforcement and must not be sent to a client. The
+`TransCore-windows-licensed-demo` artifact includes the signed 72-hour demo
+and paid-license verification. Both contain the executable, FFmpeg, ffprobe,
+configuration, manual, and WebView2 runtime bootstrapper.
 
 ## Demo and paid licensing
 

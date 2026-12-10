@@ -1,5 +1,8 @@
+import socket
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from transcore.config import ConfigError, load_config
@@ -125,16 +128,38 @@ channels:
 
 
 class NetworkInterfaceApiTests(unittest.TestCase):
-    def test_lists_active_non_loopback_ipv4_interfaces(self):
+    def test_lists_all_addressed_ipv4_interfaces_for_both_directions(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "channels.yaml"
             path.write_text("channels: []\n", encoding="utf-8")
-            app, _, _ = create_app(str(path))
-            response = app.test_client().get("/api/interfaces")
+            addresses = {
+                "Ethernet 1": [SimpleNamespace(family=socket.AF_INET, address="192.168.10.11")],
+                "Ethernet 2": [SimpleNamespace(family=socket.AF_INET, address="192.168.20.12")],
+                "Disconnected LAN": [SimpleNamespace(family=socket.AF_INET, address="192.168.30.13")],
+                "Loopback": [SimpleNamespace(family=socket.AF_INET, address="127.0.0.1")],
+                "Link local": [SimpleNamespace(family=socket.AF_INET, address="169.254.2.3")],
+                "IPv6 only": [SimpleNamespace(family=socket.AF_INET6, address="fe80::1")],
+            }
+            stats = {
+                "Ethernet 1": SimpleNamespace(isup=True),
+                "Ethernet 2": SimpleNamespace(isup=True),
+                "Disconnected LAN": SimpleNamespace(isup=False),
+            }
+            with patch("transcore.app.psutil.net_if_addrs", return_value=addresses), \
+                    patch("transcore.app.psutil.net_if_stats", return_value=stats):
+                app, _, _ = create_app(str(path))
+                client = app.test_client()
+                response = client.get("/api/interfaces")
+                dashboard = client.get("/").get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("interfaces", response.get_json())
-        for interface in response.get_json()["interfaces"]:
-            self.assertNotEqual(interface["address"], "127.0.0.1")
+        found = response.get_json()["interfaces"]
+        self.assertEqual({entry["address"] for entry in found},
+                         {"192.168.10.11", "192.168.20.12", "192.168.30.13"})
+        self.assertFalse(next(entry for entry in found if entry["address"] == "192.168.30.13")["is_up"])
+        self.assertIn('id="fInputLocalAddress"', dashboard)
+        self.assertIn('id="fOutputLocalAddress"', dashboard)
+        self.assertIn("for (const [index, select] of selectors.entries())", dashboard)
+        self.assertNotIn("if (select.options.length > 1) continue;", dashboard)
 
 if __name__ == "__main__":
     unittest.main()

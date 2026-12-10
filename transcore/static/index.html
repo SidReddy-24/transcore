@@ -317,16 +317,19 @@ async function postJson(url, method, body) {
 }
 async function loadNetworkInterfaces() {
   const selectors = [$('#fInputLocalAddress'), $('#fOutputLocalAddress')];
-  if (selectors.every(select => select.options.length > 1)) return;
+  const selectedValues = selectors.map(select => select.value);
   try {
     const data = await call('/api/interfaces');
-    for (const iface of (data?.interfaces || [])) {
-      for (const select of selectors) {
-        if (select.options.length > 1) continue;
+    for (const [index, select] of selectors.entries()) {
+      select.replaceChildren(new Option('Automatic (Windows routing)', ''));
+      for (const iface of (data?.interfaces || [])) {
         const option = document.createElement('option');
         option.value = iface.address;
-        option.textContent = `${iface.name} — ${iface.address}`;
+        option.textContent = `${iface.name} — ${iface.address}${iface.is_up ? '' : ' (disconnected)'}`;
         select.appendChild(option);
+      }
+      if ([...select.options].some(option => option.value === selectedValues[index])) {
+        select.value = selectedValues[index];
       }
     }
   } catch (e) {}

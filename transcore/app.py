@@ -34,7 +34,8 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     ha = HAManager(sup, cfg.ha)
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
     token = os.environ.get("TRANSCORE_TOKEN", "")
-    licensing = LicenseManager(APP_DIR, strict=bool(getattr(sys, "frozen", False)))
+    license_required = bool(getattr(sys, "TRANSCORE_LICENSE_REQUIRED", getattr(sys, "frozen", False)))
+    licensing = LicenseManager(APP_DIR, strict=license_required)
     app.extensions["transcore_license"] = licensing
     # Start activation on the first packaged launch, even before a user opens a channel.
     licensing.status()
@@ -73,14 +74,16 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         interfaces = []
         for name, addresses in psutil.net_if_addrs().items():
             state = stats.get(name)
-            if not state or not state.isup:
-                continue
             for address in addresses:
                 if address.family != socket.AF_INET:
                     continue
                 if address.address.startswith(("127.", "169.254.")):
                     continue
-                interfaces.append({"name": name, "address": address.address})
+                interfaces.append({
+                    "name": name,
+                    "address": address.address,
+                    "is_up": bool(state and state.isup),
+                })
         interfaces.sort(key=lambda item: (item["name"].lower(), item["address"]))
         return jsonify({"interfaces": interfaces})
 

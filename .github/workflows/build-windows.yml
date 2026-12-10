@@ -1,4 +1,4 @@
-# Builds the native-window TransCore desktop app on a Windows runner.
+# Builds separate internal-unlicensed and client-demo Windows desktop packages.
 name: Build Windows exe
 on:
   workflow_dispatch:
@@ -16,27 +16,42 @@ jobs:
         run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
-      - name: Download FFmpeg
-        shell: pwsh
-        run: ./download_ffmpeg.ps1 -Destination "dist/TransCore/ffmpeg"
-      - name: Add helper files
+      - name: Build internal unlicensed exe
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/unlicensed --workpath build/unlicensed --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
+      - name: Build client demo-licensed exe
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
+      - name: Download FFmpeg for both packages
         shell: pwsh
         run: |
-          Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf, TransCore.license dist/TransCore/
-          Copy-Item README_WINDOWS_EXE.txt dist/TransCore/README.txt
-          Copy-Item Start-TransCore.bat dist/TransCore/
+          ./download_ffmpeg.ps1 -Destination "ffmpeg"
+          Copy-Item -Recurse ffmpeg dist/unlicensed/TransCore/ffmpeg
+          Copy-Item -Recurse ffmpeg dist/licensed/TransCore/ffmpeg
+      - name: Add helper files and license
+        shell: pwsh
+        run: |
+          $unlicensed = "dist/unlicensed/TransCore"
+          $licensed = "dist/licensed/TransCore"
+          foreach ($target in @($unlicensed, $licensed)) {
+            Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf $target
+            Copy-Item Start-TransCore.bat, Install-WebView2.bat $target
+          }
+          Copy-Item README_WINDOWS_UNLICENSED.txt "$unlicensed/README.txt"
+          Copy-Item README_WINDOWS_EXE.txt "$licensed/README.txt"
+          Copy-Item TransCore.license $licensed
       - name: Add WebView2 installer
         shell: pwsh
-        run: Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile dist/TransCore/WebView2Setup.exe
-      - name: Add WebView2 setup helper
+        run: |
+          Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile WebView2Setup.exe
+          Copy-Item WebView2Setup.exe dist/unlicensed/TransCore/
+          Copy-Item WebView2Setup.exe dist/licensed/TransCore/
+      - name: Test both packaged builds and client application
         shell: pwsh
-        run: Copy-Item Install-WebView2.bat dist/TransCore/
-      - name: Test packaged Windows application
-        shell: pwsh
-        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/TransCore"
+        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/licensed/TransCore" -UnlicensedAppDirectory "dist/unlicensed/TransCore"
       - uses: actions/upload-artifact@v4
         with:
-          name: TransCore-windows
-          path: dist/TransCore
+          name: TransCore-windows-unlicensed-internal
+          path: dist/unlicensed/TransCore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TransCore-windows-licensed-demo
+          path: dist/licensed/TransCore

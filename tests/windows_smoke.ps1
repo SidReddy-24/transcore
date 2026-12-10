@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)]
-  [string]$AppDirectory
+  [string]$AppDirectory,
+  [string]$UnlicensedAppDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +54,15 @@ public static class TransCoreWindowProbe {
 '@
 
 try {
+  if ($UnlicensedAppDirectory) {
+    $UnlicensedAppDirectory = (Resolve-Path $UnlicensedAppDirectory).Path
+    $unlicensedExe = Join-Path $UnlicensedAppDirectory 'TransCore.exe'
+    Assert (Test-Path $unlicensedExe) 'The unlicensed TransCore.exe is missing from its build output.'
+    Assert (-not (Test-Path (Join-Path $UnlicensedAppDirectory 'TransCore.license'))) 'The unlicensed build unexpectedly contains a license file.'
+    $unlicensedCheck = Start-Process -FilePath $unlicensedExe -ArgumentList '--check' -WorkingDirectory $UnlicensedAppDirectory -PassThru -Wait
+    Assert ($unlicensedCheck.ExitCode -eq 0) "The unlicensed packaged app did not pass --check (exit $($unlicensedCheck.ExitCode))."
+  }
+
   Assert (Test-Path $exe) 'TransCore.exe is missing from the build output.'
   Assert (Test-Path (Join-Path $AppDirectory 'TransCore.license')) 'Signed demo license is missing from the build output.'
   Assert (Test-Path $ffmpeg) 'Bundled ffmpeg.exe is missing.'
@@ -92,7 +102,8 @@ channels: []
   $dashboard = Invoke-WebRequest 'http://127.0.0.1:18081/' -TimeoutSec 5
   Assert ($dashboard.Content.Contains('Input network interface') -and $dashboard.Content.Contains('Output network interface')) 'The packaged dashboard is missing separate input and output interface selectors.'
   $availableInterfaces = Invoke-RestMethod 'http://127.0.0.1:18081/api/interfaces' -TimeoutSec 5
-  Assert (@($availableInterfaces.interfaces).Count -gt 0) 'The packaged app did not discover an active LAN IPv4 interface.'
+  Assert (@($availableInterfaces.interfaces).Count -gt 0) 'The packaged app did not discover any configured LAN IPv4 interface.'
+  Assert ($dashboard.Content.Contains('for (const [index, select] of selectors.entries())') -and -not $dashboard.Content.Contains('if (select.options.length > 1) continue;')) 'The dashboard did not populate both network interface selectors with every discovered address.'
   Stop-Process -Id $uiProcess.Id -Force -ErrorAction SilentlyContinue
   $uiProcess = $null
 
