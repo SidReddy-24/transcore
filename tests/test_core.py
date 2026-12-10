@@ -123,6 +123,7 @@ channels:
         self.assertIn("0:2", command)
         self.assertIn("0:3", command)
         self.assertIn("title=Sports:program_num=102:st=2:st=3", command)
+        self.assertIn("aresample=async=1000", command)
         self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", command)
         self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.20.30", command)
 

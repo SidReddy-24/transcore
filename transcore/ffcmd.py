@@ -147,7 +147,11 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
             else:
                 cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
                         f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
-                        f"-filter:{ascope}", "aresample=async=1"]
+                        # Let audio follow the source timestamps through the
+                        # video fps/deinterlace filters. async=1 only permits
+                        # one sample/second of correction, which is too small
+                        # to correct ordinary transport-stream clock jitter.
+                        f"-filter:{ascope}", "aresample=async=1000"]
 
     for ch, vid, aud, _, _ in maps:
         title = re.sub(r"[:=\r\n]+", " ", ch.name).strip() or f"Program {ch.service_id}"
