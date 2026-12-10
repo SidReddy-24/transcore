@@ -100,11 +100,23 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
     out_stream = 0
     video_ordinal = 0
     audio_ordinal = 0
-    for ch in channels:
+    # Keep output stream/PID assignment stable across process restarts. The
+    # active set is unordered, so callers may pass channels in arbitrary order.
+    for ch in sorted(channels, key=lambda item: (item.service_id, item.id)):
         vid = out_stream
         vid_ordinal = video_ordinal
         video_ordinal += 1
-        cmd += ["-map", f"0:{ch.video_stream_index}"]
+        # Program-scoped selectors keep audio and video bound to the chosen
+        # input service. Retain global indexes only for legacy configs that
+        # do not have an input program ID.
+        if ch.program_id is not None:
+            video_map = f"0:p:{ch.program_id}:v:0"
+            audio_map = f"0:p:{ch.program_id}:a:0"
+        else:
+            video_map = f"0:{ch.video_stream_index}"
+            audio_map = (f"0:{ch.audio_stream_index}"
+                         if ch.audio_stream_index is not None else None)
+        cmd += ["-map", video_map]
         out_stream += 1
         aud = None
         aud_ordinal = None
@@ -112,7 +124,7 @@ def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[
             aud = out_stream
             aud_ordinal = audio_ordinal
             audio_ordinal += 1
-            cmd += ["-map", f"0:{ch.audio_stream_index}"]
+            cmd += ["-map", audio_map or f"0:{ch.audio_stream_index}"]
             out_stream += 1
         maps.append((ch, vid, aud, vid_ordinal, aud_ordinal))
 

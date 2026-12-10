@@ -96,8 +96,8 @@ class FfmpegCommandTests(unittest.TestCase):
         self.config_path = Path(temp.name) / "channels.yaml"
         self.config_path.write_text("""
 channels:
-  - {id: news, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 101, input_local_address: 192.168.10.20, output_local_address: 192.168.20.30, video_stream_index: 0, audio_stream_index: 1}
-  - {id: sports, name: Sports, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, service_id: 102, input_local_address: 192.168.10.20, output_local_address: 192.168.20.30, video_stream_index: 2, audio_stream_index: 3}
+  - {id: news, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, program_id: 101, service_id: 201, input_local_address: 192.168.10.20, output_local_address: 192.168.20.30, video_stream_index: 0, audio_stream_index: 1}
+  - {id: sports, name: Sports, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, profile: sd, program_id: 102, service_id: 202, input_local_address: 192.168.10.20, output_local_address: 192.168.20.30, video_stream_index: 2, audio_stream_index: 3}
 """, encoding="utf-8")
 
     def test_udp_urls_are_normalized_and_receive_options_added(self):
@@ -120,12 +120,16 @@ channels:
         cfg = load_config(self.config_path)
         command = build_mpts_command(cfg.channels, "ffmpeg.exe")
         self.assertEqual(command.count("-program"), 2)
-        self.assertIn("0:2", command)
-        self.assertIn("0:3", command)
-        self.assertIn("title=Sports:program_num=102:st=2:st=3", command)
+        self.assertIn("0:p:101:v:0", command)
+        self.assertIn("0:p:101:a:0", command)
+        self.assertIn("0:p:102:v:0", command)
+        self.assertIn("0:p:102:a:0", command)
+        self.assertIn("title=Sports:program_num=202:st=2:st=3", command)
         self.assertIn("aresample=async=1000", command)
         self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", command)
         self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.20.30", command)
+        reversed_command = build_mpts_command(list(reversed(cfg.channels)), "ffmpeg.exe")
+        self.assertEqual(command, reversed_command)
 
 
 class NetworkInterfaceApiTests(unittest.TestCase):
