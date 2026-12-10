@@ -16,16 +16,16 @@ jobs:
         run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build internal unlicensed exe
+      - name: Build customer unlicensed exe
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/unlicensed --workpath build/unlicensed --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Build client demo-licensed exe
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Download FFmpeg for both packages
         shell: pwsh
         run: |
-          ./download_ffmpeg.ps1 -Destination "ffmpeg"
-          Copy-Item -Recurse ffmpeg dist/unlicensed/TransCore/ffmpeg
-          Copy-Item -Recurse ffmpeg dist/licensed/TransCore/ffmpeg
+          ./download_ffmpeg.ps1 -Destination "dist/ffmpeg"
+          Copy-Item -Recurse dist/ffmpeg dist/unlicensed/TransCore/ffmpeg
+          Copy-Item -Recurse dist/ffmpeg dist/licensed/TransCore/ffmpeg
       - name: Add helper files and license
         shell: pwsh
         run: |
