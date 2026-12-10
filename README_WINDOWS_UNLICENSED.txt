@@ -1,8 +1,11 @@
-TransCore internal unlicensed build
+TransCore unlicensed customer build
 ===================================
 
-This build runs without a demo or paid license check. It is intended for
-internal engineering and evaluation only. Do not distribute it to customers.
+This customer build runs without a demo or paid license check and has no expiry.
+It will continue to run without a license. When the customer purchases, provide
+the separate licensed TransCore package and a paid license file issued for that
+PC. Copying a license file beside this unlicensed executable does not enable
+license enforcement; use the licensed package for paid deployments.
 
 Extract the complete folder and double-click TransCore.exe. If Windows reports
 a Python.Runtime.dll or Python.NET startup error, use Start-TransCore.bat.

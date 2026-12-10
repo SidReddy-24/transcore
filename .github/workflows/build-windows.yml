@@ -1,4 +1,4 @@
-# Builds separate internal-unlicensed and client-demo Windows desktop packages.
+# Builds separate no-license customer and license-enforced Windows packages.
 name: Build Windows exe
 on:
   workflow_dispatch:
@@ -49,7 +49,7 @@ jobs:
         run: ./tests/windows_smoke.ps1 -AppDirectory "dist/licensed/TransCore" -UnlicensedAppDirectory "dist/unlicensed/TransCore"
       - uses: actions/upload-artifact@v4
         with:
-          name: TransCore-windows-unlicensed-internal
+          name: TransCore-windows-unlicensed
           path: dist/unlicensed/TransCore
       - uses: actions/upload-artifact@v4
         with:

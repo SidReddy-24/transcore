@@ -6,10 +6,12 @@ multi-program transport stream (MPTS).
 
 ## Windows application
 
-Download the `TransCore-windows` artifact from GitHub Actions, extract the
+Download the desired Windows artifact from GitHub Actions, extract the
 complete folder, install WebView2 Runtime once if it is not installed, and
 launch `TransCore.exe`. The dashboard is shown in a native desktop window.
-Python is not required on the Windows laptop. See `README_WINDOWS_EXE.txt`.
+Python is not required on the Windows laptop. The unlicensed package has no
+expiry; use the licensed demo package for a 72-hour trial or paid activation.
+See the README in the package you choose.
 
 ## Operator flow
 
@@ -46,11 +48,12 @@ that channel capacity without a hardware benchmark.
 ## GitHub build
 
 Pushing to `main` builds two Windows folders in GitHub Actions. The
-`TransCore-windows-unlicensed-internal` artifact is for internal evaluation
-only; it has no license enforcement and must not be sent to a client. The
-`TransCore-windows-licensed-demo` artifact includes the signed 72-hour demo
-and paid-license verification. Both contain the executable, FFmpeg, ffprobe,
-configuration, manual, and WebView2 runtime bootstrapper.
+`TransCore-windows-unlicensed` artifact runs without license enforcement or an
+expiry; adding a paid license file cannot enable checks in this build. For a
+paid deployment, use the separate `TransCore-windows-licensed-demo` artifact,
+which enforces the signed 72-hour demo and paid-license verification. Both
+contain the executable, FFmpeg, ffprobe, configuration, manual, and WebView2
+runtime bootstrapper.
 
 ## Demo and paid licensing
 
