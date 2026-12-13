@@ -356,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
                                   width=1380, height=900, min_size=(980, 680))
             webview.start(gui="edgechromium")
         except Exception as exc:
+            logging.exception("Desktop window startup failed")
             try:
                 import tkinter.messagebox
                 tkinter.messagebox.showerror(

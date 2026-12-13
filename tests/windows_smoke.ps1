@@ -99,6 +99,9 @@ channels: []
     Start-Sleep -Seconds 1
   }
   Assert $windowFound ($windowFailure ?? 'The packaged executable did not create its TransCore desktop window within 45 seconds.')
+  $startupLog = Join-Path $env:LOCALAPPDATA 'TransCore/logs/startup.log'
+  Assert (Test-Path $startupLog) 'The packaged app did not create its startup diagnostic log.'
+  Assert ((Get-Content $startupLog -Raw).Contains('Starting TransCore')) 'The startup diagnostic log is empty.'
   $dashboard = Invoke-WebRequest 'http://127.0.0.1:18081/' -TimeoutSec 5
   Assert ($dashboard.Content.Contains('Input network interface') -and $dashboard.Content.Contains('Output network interface')) 'The packaged dashboard is missing separate input and output interface selectors.'
   $availableInterfaces = Invoke-RestMethod 'http://127.0.0.1:18081/api/interfaces' -TimeoutSec 5

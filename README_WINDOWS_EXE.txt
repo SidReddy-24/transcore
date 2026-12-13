@@ -5,10 +5,15 @@ TransCore Windows desktop app
    in the downloaded ZIP's Properties, select it before extracting.
 2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run
    Install-WebView2.bat once. Internet access is required for installation.
-3. Double-click TransCore.exe. The included demo license starts its 72-hour timer on first launch and is tied to this Windows installation. The remaining demo time and PC ID appear in the app. Keep the original TransCore.license file beside TransCore.exe; do not delete it. If Windows reports a Python.Runtime.dll or
-   Python.NET startup error, use Start-TransCore.bat; it clears Windows' download
-   block from the bundled runtime files and launches the same native desktop app.
-   The dashboard does not open an external browser. Keep the app open while channels run.
+3. Double-click Start-TransCore.bat to launch the app. Keep the command window open
+   while TransCore is running; it will display the exit code if the app closes.
+   The launcher clears Windows' download block from bundled runtime files. The
+   included demo license starts its 72-hour timer on first launch and is tied to
+   this Windows installation. The remaining demo time and PC ID appear in the app.
+   Keep the original TransCore.license file beside TransCore.exe; do not delete it.
+   The dashboard opens as a native desktop window, not in an external browser.
+   Startup errors are logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
+   Keep the app open while channels run.
 4. Enter the input multicast/MPTS URL and the combined output multicast URL.
    Select the Ethernet IPv4 address for **Input network interface** and
    **Output network interface** independently. Choose the card connected to
