@@ -21,10 +21,8 @@ function Get-WindowTitles {
 }
 
 $sourceFile = Join-Path $temp 'input-mpts.ts'
-$feedLog = Join-Path $temp 'input-feeder.log'
 $config = Join-Path $temp 'channels.yaml'
 $uiConfig = Join-Path $temp 'ui.yaml'
-$feedProcess = $null
 $appProcess = $null
 $uiProcess = $null
 
@@ -110,12 +108,13 @@ channels: []
   Stop-Process -Id $uiProcess.Id -Force -ErrorAction SilentlyContinue
   $uiProcess = $null
 
-  # Build a synthetic two-service MPTS, probe it through the app API, transcode
-  # both programs through the packaged FFmpeg, then inspect the captured output.
+  # Build a synthetic two-service MPTS and read it from each service worker.
+  # A file source avoids competing Windows sockets on one unicast test port;
+  # separate output UDP ports are then probed independently.
   & $ffmpeg -hide_banner -loglevel error -y `
     -f lavfi -i 'color=c=red:size=352x288:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' `
     -f lavfi -i 'color=c=blue:size=352x288:rate=25' -f lavfi -i 'sine=frequency=880:sample_rate=48000' `
-    -t 30 -map 0:v:0 -map 1:a:0 -map 2:v:0 -map 3:a:0 `
+    -t 120 -map 0:v:0 -map 1:a:0 -map 2:v:0 -map 3:a:0 `
     -c:v libx264 -preset ultrafast -tune zerolatency -b:v 700k -g 25 -pix_fmt yuv420p `
     -c:a aac -b:a 64k `
     -program 'title=TestNews:program_num=101:st=0:st=1' `
@@ -130,9 +129,6 @@ server:
 ffmpeg: '$($ffmpeg.Replace('\', '/'))'
 channels: []
 "@ | Set-Content -Path $config -Encoding UTF8
-  $feedProcess = Start-Process -FilePath $ffmpeg -ArgumentList @('-hide_banner', '-loglevel', 'error', '-re', '-stream_loop', '-1', '-i', $sourceFile, '-map', '0', '-c', 'copy', '-program', 'title=TestNews:program_num=101:st=0:st=1', '-program', 'title=TestSports:program_num=102:st=2:st=3', '-f', 'mpegts', 'udp://127.0.0.1:16500?pkt_size=1316') -WorkingDirectory $AppDirectory -PassThru -RedirectStandardError $feedLog
-  Start-Sleep -Seconds 2
-  Assert (-not $feedProcess.HasExited) "Synthetic IP feeder exited early: $(Get-Content $feedLog -Raw)"
   $appProcess = Start-Process -FilePath $exe -ArgumentList @('--config', $config, '--no-browser') -WorkingDirectory $AppDirectory -PassThru
 
   $baseUrl = 'http://127.0.0.1:18080'
@@ -147,7 +143,7 @@ channels: []
   Assert ($license.machine_id.Length -eq 32) 'Packaged app did not expose its PC ID for paid-license issuance.'
   $info = Invoke-RestMethod "$baseUrl/api/info" -TimeoutSec 5
   Assert $info.ffmpeg_ok 'TransCore API could not launch its bundled FFmpeg.'
-  $probe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = 'udp://127.0.0.1:16500'; input_local_address = '127.0.0.1' } | ConvertTo-Json)
+  $probe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = $sourceFile } | ConvertTo-Json)
   $programs = @($probe.programs)
   Assert ($programs.Count -eq 2) "Input probe found $($programs.Count) programs; expected two."
 
@@ -161,7 +157,7 @@ channels: []
     }
     $serviceId++
   }
-  $body = @{ input = 'udp://127.0.0.1:16500'; output = 'udp://127.0.0.1:16501'; input_local_address = '127.0.0.1'; output_local_address = '127.0.0.1'; programs = $entries } | ConvertTo-Json -Depth 8
+  $body = @{ input = $sourceFile; output = 'udp://127.0.0.1:16501'; output_local_address = '127.0.0.1'; programs = $entries } | ConvertTo-Json -Depth 8
   $added = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/channels/batch" -ContentType 'application/json' -Body $body
   Assert (@($added.channels).Count -eq 2) 'TransCore did not create both selected output services.'
   $outputUrls = @($added.channels | ForEach-Object { $_.output } | Select-Object -Unique)
@@ -205,7 +201,7 @@ channels: []
   Write-Host 'PASS: packaged EXE, desktop window, two SPTS outputs, matching red/blue video, matching 440/880 Hz audio, and output probes.'
 }
 finally {
-  foreach ($process in @($appProcess, $feedProcess, $uiProcess)) {
+  foreach ($process in @($appProcess, $uiProcess)) {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
   }
 }
