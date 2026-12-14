@@ -125,7 +125,7 @@ channels:
         self.assertIn("0:p:101:a:0", news)
         self.assertNotIn("0:p:102:v:0", news)
         self.assertNotIn("0:p:102:a:0", news)
-        self.assertIn("title=News:program_num=201:st=0:st=1", news)
+        self.assertIn("title=news:program_num=201:st=0:st=1", news)
         self.assertIn("0:p:102:v:0", sports)
         self.assertIn("0:p:102:a:0", sports)
         self.assertIn("title=Sports:program_num=202:st=0:st=1", sports)
