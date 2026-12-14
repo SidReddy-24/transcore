@@ -12,11 +12,12 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 
 from .config import APP_DIR, ConfigError, load_config, normalize_local_address
-from .ffcmd import _prepare_input
+from .ffcmd import _normalise_url, _prepare_input, udp_url_with_port
 from .ha import HAManager
 from .licensing import LicenseManager
 from .supervisor import Supervisor
@@ -26,6 +27,36 @@ if getattr(sys, "frozen", False):
     STATIC = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "transcore" / "static"
 else:
     STATIC = Path(__file__).parent / "static"
+
+
+def allocate_spts_outputs(base_url: str, count: int,
+                          occupied: set[tuple[str, int]] | None = None) -> list[str]:
+    """Allocate one UDP output port per selected program, skipping used ports."""
+    if count < 1:
+        return []
+    occupied = set(occupied or ())
+    try:
+        normalized_url = _normalise_url(base_url)
+        if normalized_url.startswith("udp://@"):
+            normalized_url = "udp://" + normalized_url[len("udp://@"):]
+        base = urlsplit(normalized_url)
+        host = (base.hostname or "").lower()
+        first_port = base.port
+    except ValueError as exc:
+        raise ValueError("Enter a valid UDP output IP and starting port.") from exc
+    if base.scheme.lower() != "udp" or not host or first_port is None:
+        raise ValueError("Enter a UDP output URL with an IP address and starting port.")
+    outputs = []
+    port = first_port
+    for _ in range(count):
+        while (host, port) in occupied and port <= 65535:
+            port += 1
+        if port > 65535:
+            raise ValueError("No free UDP ports remain after the selected output port.")
+        outputs.append(udp_url_with_port(base_url, port))
+        occupied.add((host, port))
+        port += 1
+    return outputs
 
 
 def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
@@ -193,13 +224,29 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         raw_programs = data.get("programs") or []
         if not source or not output or not raw_programs:
             return jsonify({"error": "Input, output, and at least one selected program are required."}), 400
+        selected_programs = sorted(raw_programs, key=lambda item: int(item.get("program_id", 0)))
+        occupied_outputs = set()
+        for current in sup.cfg.channels:
+            try:
+                normalized_output = _normalise_url(current.output)
+                if normalized_output.startswith("udp://@"):
+                    normalized_output = "udp://" + normalized_output[len("udp://@"):]
+                destination = urlsplit(normalized_output)
+                if destination.hostname and destination.port:
+                    occupied_outputs.add((destination.hostname.lower(), destination.port))
+            except ValueError:
+                continue
+        try:
+            output_urls = allocate_spts_outputs(output, len(selected_programs), occupied_outputs)
+        except (ValueError, TypeError) as exc:
+            return jsonify({"error": str(exc)}), 400
         entries = []
         legacy_local_address = data.get("local_address", "")
-        for item in raw_programs:
+        for item, channel_output in zip(selected_programs, output_urls):
             entries.append({
                 "id": str(item.get("id", "")).strip(),
                 "name": str(item.get("name", "")).strip(),
-                "input": source, "output": output,
+                "input": source, "output": channel_output,
                 "input_local_address": data.get("input_local_address", legacy_local_address),
                 "output_local_address": data.get("output_local_address", legacy_local_address),
                 "program_id": int(item["program_id"]),
@@ -340,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     if ha.mode == "active":
         sup.start_autostart()
     ha.start()
-    print(f"TransCore running: {len(sup.workers)} programs, {len(sup.groups)} MPTS output(s)")
+    print(f"TransCore running: {len(sup.workers)} programs, {len(sup.groups)} SPTS output(s)")
     if getattr(sys, "frozen", False) and not args.no_browser:
         server = None
         try:

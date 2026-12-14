@@ -44,6 +44,7 @@
   tr.row { cursor: pointer; }
   tr.row:hover td { background: color-mix(in srgb, var(--steel) 6%, transparent); }
   td.num { font-variant-numeric: tabular-nums; }
+  td.endpoint { font:12px/1.4 Consolas,monospace; overflow-wrap:anywhere; min-width:150px; }
   .name { font-weight: 600; } .sub { color: var(--muted); font-size: 13px; }
   .badge { display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px;
            border-radius: 999px; font-size: 13px; font-weight: 600; }
@@ -94,6 +95,7 @@
   .source-fields input { font:inherit; padding:8px; }
   .source-fields .netif { grid-column:1 / -1; }
   .source-fields small { font-weight:400; color:var(--muted); }
+  .source-fields small.full { grid-column:1 / -1; margin-top:-6px; }
   footer { margin-top: 14px; color: var(--muted); font-size: 13px; }
   @media (prefers-reduced-motion: no-preference) { .meter span { transition: width .4s ease; } }
 </style>
@@ -115,7 +117,7 @@
   <div class="scroll">
     <table>
       <thead><tr>
-        <th>Status</th><th>Program</th><th>Encoding</th><th>MPTS bitrate</th>
+        <th>Status</th><th>Program</th><th>Output SPTS URL</th><th>Encoding</th><th>SPTS bitrate</th>
         <th>Speed</th><th>Uptime</th><th>Restarts</th><th>Last issue</th><th></th>
       </tr></thead>
       <tbody id="rows"></tbody>
@@ -129,7 +131,8 @@
     <h2 id="dlgTitle">Add input and select programs</h2>
     <div class="source-fields" id="sourceFields">
       <label>Input MPTS / multicast URL<input id="fIn" required placeholder="udp://@239.10.1.1:5000" autocomplete="off"></label>
-      <label>Combined MPEG-2 output URL<input id="fOut" required placeholder="udp://239.20.1.1:5000" autocomplete="off"></label>
+      <label>Output multicast URL / starting UDP port<input id="fOut" required placeholder="udp://239.20.1.1:5000" autocomplete="off"></label>
+      <small class="full">Each selected service gets its own SPTS on this multicast IP, starting at this port. TransCore assigns a different free UDP port to every service.</small>
       <button type="button" id="probeBtn">Find programs</button>
       <label class="netif">Input network interface
         <select id="fInputLocalAddress"><option value="">Automatic (Windows routing)</option></select>
@@ -204,6 +207,7 @@ function renderRows(chs) {
     const main = `<tr class="row" data-id="${esc(c.id)}">
       <td><span class="badge b-${c.state}"><i></i>${c.state}</span></td>
       <td><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.id)} · service ${esc(c.service_id ?? c.program_id ?? '')}</div></td>
+      <td class="endpoint">${esc(c.output)}</td>
       <td>${esc(c.profile)}</td>
       <td class="num">${br}<div class="meter" role="img" aria-label="${pct}% of target"><span style="width:${pct}%"></span></div></td>
       <td class="num">${c.speed ? `${Number(c.speed).toFixed(2)}x` : '–'}</td>
@@ -215,7 +219,7 @@ function renderRows(chs) {
         <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}" ${licenseState && !licenseState.valid && c.state === 'stopped' ? 'disabled' : ''}>${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
         <button data-act="restart" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Restart</button>
         <button data-act="delete" class="del" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Delete</button></div></td></tr>`;
-    const log = open.has(c.id) ? `<tr class="log"><td colspan="9"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
+    const log = open.has(c.id) ? `<tr class="log"><td colspan="10"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
     return main + log;
   }).join('');
   $('#rows').innerHTML = html;
@@ -338,7 +342,7 @@ function beginEdit(c) {
   editingChannel = c;
   $('#dlgTitle').textContent = 'Edit program encoding';
   $('#sourceFields').hidden = true; $('#programBox').hidden = true; $('#editFields').hidden = false;
-  $('#submitBtn').textContent = 'Save and restart MPTS';
+  $('#submitBtn').textContent = 'Save and restart SPTS';
   $('#editName').value = c.name; $('#editSid').value = c.service_id ?? c.program_id;
   $('#editType').value = c.profile.startsWith('1920') ? 'hd' : 'sd';
   $('#editMode').value = c.rate_mode; $('#editKbps').value = c.video_kbps;

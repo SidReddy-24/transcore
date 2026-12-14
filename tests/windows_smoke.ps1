@@ -113,8 +113,8 @@ channels: []
   # Build a synthetic two-service MPTS, probe it through the app API, transcode
   # both programs through the packaged FFmpeg, then inspect the captured output.
   & $ffmpeg -hide_banner -loglevel error -y `
-    -f lavfi -i 'testsrc2=size=352x288:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' `
-    -f lavfi -i 'testsrc2=size=352x288:rate=25' -f lavfi -i 'sine=frequency=880:sample_rate=48000' `
+    -f lavfi -i 'color=c=red:size=352x288:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' `
+    -f lavfi -i 'color=c=blue:size=352x288:rate=25' -f lavfi -i 'sine=frequency=880:sample_rate=48000' `
     -t 30 -map 0:v:0 -map 1:a:0 -map 2:v:0 -map 3:a:0 `
     -c:v libx264 -preset ultrafast -tune zerolatency -b:v 700k -g 25 -pix_fmt yuv420p `
     -c:a aac -b:a 64k `
@@ -164,14 +164,45 @@ channels: []
   $body = @{ input = 'udp://127.0.0.1:16500'; output = 'udp://127.0.0.1:16501'; input_local_address = '127.0.0.1'; output_local_address = '127.0.0.1'; programs = $entries } | ConvertTo-Json -Depth 8
   $added = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/channels/batch" -ContentType 'application/json' -Body $body
   Assert (@($added.channels).Count -eq 2) 'TransCore did not create both selected output services.'
+  $outputUrls = @($added.channels | ForEach-Object { $_.output } | Select-Object -Unique)
+  Assert ($outputUrls.Count -eq 2) 'Each SPTS service must receive its own output UDP port.'
 
   Start-Sleep -Seconds 2
-  $outputProbe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = 'udp://127.0.0.1:16501' } | ConvertTo-Json) -TimeoutSec 35
-  $outputPrograms = @($outputProbe.programs)
-  Assert ($outputPrograms.Count -eq 2) "Output MPTS contains $($outputPrograms.Count) programs; expected two."
-  $videoCodecs = @($outputProbe.programs | ForEach-Object { $_.video_codec } | Select-Object -Unique)
-  Assert (($videoCodecs.Count -eq 1) -and ($videoCodecs[0] -eq 'mpeg2video')) "Expected MPEG-2 video in output; found $($videoCodecs -join ', ')."
-  Write-Host 'PASS: packaged EXE check, WebView2 desktop window, API probe, two-program MPTS conversion, and output probe.'
+  foreach ($channel in $added.channels) {
+    $outputProbe = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/probe" -ContentType 'application/json' -Body (@{ input = $channel.output; input_local_address = '127.0.0.1' } | ConvertTo-Json) -TimeoutSec 35
+    $outputPrograms = @($outputProbe.programs)
+    Assert ($outputPrograms.Count -eq 1) "Output $($channel.output) contains $($outputPrograms.Count) services; expected one SPTS."
+    Assert ($outputPrograms[0].program_id -eq $channel.service_id) "Output $($channel.output) contains service $($outputPrograms[0].program_id), expected $($channel.service_id)."
+    Assert ($outputPrograms[0].video_codec -eq 'mpeg2video') "Expected MPEG-2 video in $($channel.output), found $($outputPrograms[0].video_codec)."
+    Assert ($outputPrograms[0].audio_codec -eq 'mp2') "Expected MP2 audio in $($channel.output), found $($outputPrograms[0].audio_codec)."
+
+    $expectedColor = if ([int]$channel.program_id -eq 101) { 'red' } else { 'blue' }
+    $pixelPath = Join-Path $temp "service-$($channel.service_id).rgb"
+    & $ffmpeg -hide_banner -loglevel error -y -i $channel.output -map '0:v:0' -frames:v 1 -vf 'scale=1:1:flags=neighbor,format=rgb24' -f rawvideo $pixelPath
+    Assert ($LASTEXITCODE -eq 0 -and (Test-Path $pixelPath)) "Could not inspect video from $($channel.output)."
+    $pixel = [IO.File]::ReadAllBytes($pixelPath)
+    Assert ($pixel.Length -ge 3) "No decoded video pixel was captured from $($channel.output)."
+    if ($expectedColor -eq 'red') {
+      Assert ($pixel[0] -gt ($pixel[2] * 1.5)) "Service $($channel.program_id) should contain the red test video; RGB was $($pixel[0]),$($pixel[1]),$($pixel[2])."
+    } else {
+      Assert ($pixel[2] -gt ($pixel[0] * 1.5)) "Service $($channel.program_id) should contain the blue test video; RGB was $($pixel[0]),$($pixel[1]),$($pixel[2])."
+    }
+
+    $expectedFrequency = if ([int]$channel.program_id -eq 101) { 440 } else { 880 }
+    $otherFrequency = if ($expectedFrequency -eq 440) { 880 } else { 440 }
+    $meanVolumes = @{}
+    foreach ($frequency in @($expectedFrequency, $otherFrequency)) {
+      $audioLog = Join-Path $temp "service-$($channel.service_id)-$frequency-audio.log"
+      $audioFilter = "bandpass=f=${frequency}:width_type=h:width=120,volumedetect"
+      & $ffmpeg -hide_banner -nostats -i $channel.output -map '0:a:0' -t 1.5 -af $audioFilter -f null - 2> $audioLog
+      Assert ($LASTEXITCODE -eq 0) "Could not inspect audio in $($channel.output)."
+      $volumeLine = Select-String -Path $audioLog -Pattern 'mean_volume:\s*(-?\d+(\.\d+)?) dB' | Select-Object -Last 1
+      Assert ($volumeLine) "Could not measure audio frequency $frequency Hz in $($channel.output)."
+      $meanVolumes[$frequency] = [double]$volumeLine.Matches[0].Groups[1].Value
+    }
+    Assert ($meanVolumes[$expectedFrequency] -gt ($meanVolumes[$otherFrequency] + 10)) "Service $($channel.program_id) audio does not match its expected $expectedFrequency Hz source tone."
+  }
+  Write-Host 'PASS: packaged EXE, desktop window, two SPTS outputs, matching red/blue video, matching 440/880 Hz audio, and output probes.'
 }
 finally {
   foreach ($process in @($appProcess, $feedProcess, $uiProcess)) {

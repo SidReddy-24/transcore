@@ -119,7 +119,7 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
     cid = str(ch["id"]).strip()
     if cid in used_ids:
         raise ConfigError(f"duplicate channel id '{cid}'")
-    # Multiple services may share one output URL when muxed as one MPTS.
+    # The supervisor migrates legacy shared MPTS URLs to one SPTS port/service.
 
     base = copy.deepcopy(DEFAULT_PROFILE)
     pname = ch.get("profile")

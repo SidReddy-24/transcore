@@ -1,25 +1,26 @@
 # TransCore
 
 TransCore is a Windows desktop application for converting selected services
-from one incoming MPEG transport stream into a single outgoing MPEG-2
-multi-program transport stream (MPTS).
+from an incoming MPEG transport stream into separate MPEG-2 single-program
+transport streams (SPTS), one output per service.
 
 ## Windows application
 
 Download the desired Windows artifact from GitHub Actions, extract the
 complete folder, install WebView2 Runtime once if it is not installed, and
-launch `TransCore.exe`. The dashboard is shown in a native desktop window.
+launch `Start-TransCore.bat`. The dashboard is shown in a native desktop window.
 Python is not required on the Windows laptop. The unlicensed package has no
 expiry; use the licensed demo package for a 72-hour trial or paid activation.
 See the README in the package you choose.
 
 ## Operator flow
 
-1. Enter the input MPTS URL and one combined output URL.
+1. Enter the input MPTS URL and the output multicast IP with its starting UDP port.
 2. Probe the input and select the services to convert.
 3. Set an output service ID, SD/HD, CBR/VBR and bitrate for each service.
-4. Start the programs. TransCore launches one FFmpeg encode/mux pipeline for
-   the input/output pair and places all selected services in the same output.
+4. Start the programs. TransCore assigns each service its own free UDP port,
+   starting from the entered port, and launches one FFmpeg SPTS pipeline per
+   service. The dashboard shows each service's exact output URL.
 5. Edit or stop programs from their rows on the dashboard.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system diagram and flow.

@@ -6,8 +6,9 @@ from unittest.mock import patch
 from pathlib import Path
 
 from transcore.config import ConfigError, load_config
-from transcore.ffcmd import _prepare_input, _prepare_output, build_mpts_command
-from transcore.app import create_app
+from transcore.ffcmd import _prepare_input, _prepare_output, build_spts_command, udp_url_with_port
+from transcore.app import allocate_spts_outputs, create_app
+from transcore.supervisor import Supervisor
 
 
 class ConfigTests(unittest.TestCase):
@@ -116,20 +117,47 @@ channels:
             _prepare_output("udp://239.1.1.2:6000?ttl=8", "192.168.10.20"),
             "udp://239.1.1.2:6000?ttl=8&pkt_size=1316&localaddr=192.168.10.20")
 
-    def test_mpts_maps_distinct_streams_and_programs(self):
+    def test_spts_maps_only_the_selected_input_program(self):
         cfg = load_config(self.config_path)
-        command = build_mpts_command(cfg.channels, "ffmpeg.exe")
-        self.assertEqual(command.count("-program"), 2)
-        self.assertIn("0:p:101:v:0", command)
-        self.assertIn("0:p:101:a:0", command)
-        self.assertIn("0:p:102:v:0", command)
-        self.assertIn("0:p:102:a:0", command)
-        self.assertIn("title=Sports:program_num=202:st=2:st=3", command)
-        self.assertIn("aresample=async=1000", command)
-        self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", command)
-        self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.20.30", command)
-        reversed_command = build_mpts_command(list(reversed(cfg.channels)), "ffmpeg.exe")
-        self.assertEqual(command, reversed_command)
+        news, sports = [build_spts_command(ch, "ffmpeg.exe") for ch in cfg.channels]
+        self.assertEqual(news.count("-program"), 1)
+        self.assertIn("0:p:101:v:0", news)
+        self.assertIn("0:p:101:a:0", news)
+        self.assertNotIn("0:p:102:v:0", news)
+        self.assertNotIn("0:p:102:a:0", news)
+        self.assertIn("title=News:program_num=201:st=0:st=1", news)
+        self.assertIn("0:p:102:v:0", sports)
+        self.assertIn("0:p:102:a:0", sports)
+        self.assertIn("title=Sports:program_num=202:st=0:st=1", sports)
+        self.assertIn("aresample=async=1000", news)
+        self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", news)
+        self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.20.30", news)
+        self.assertEqual(news, build_spts_command(cfg.channels[0], "ffmpeg.exe"))
+
+    def test_allocates_one_unique_output_port_per_spts(self):
+        self.assertEqual(
+            allocate_spts_outputs("UDP://@239.1.1.2:6000?ttl=8", 3,
+                                  {("239.1.1.2", 6000), ("239.1.1.2", 6002)}),
+            ["udp://239.1.1.2:6001?ttl=8", "udp://239.1.1.2:6003?ttl=8",
+             "udp://239.1.1.2:6004?ttl=8"])
+        self.assertEqual(udp_url_with_port("udp://239.1.1.2:6000?ttl=8", 6005),
+                         "udp://239.1.1.2:6005?ttl=8")
+
+
+class SptsMigrationTests(unittest.TestCase):
+    def test_splits_legacy_shared_mpts_destination_on_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "channels.yaml"
+            path.write_text("""
+channels:
+  - {id: news, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, service_id: 201, program_id: 101, autostart: false}
+  - {id: sports, input: udp://@239.1.1.1:5000, output: udp://239.1.1.2:6000, service_id: 202, program_id: 102, autostart: false}
+""", encoding="utf-8")
+            cfg = load_config(path)
+            sup = Supervisor(cfg)
+            self.assertEqual([ch.output for ch in cfg.channels],
+                             ["udp://239.1.1.2:6000", "udp://239.1.1.2:6001"])
+            self.assertEqual(len(sup.groups), 2)
 
 
 class NetworkInterfaceApiTests(unittest.TestCase):

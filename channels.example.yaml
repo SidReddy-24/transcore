@@ -41,7 +41,7 @@ channels:
     name: Sports HD
     profile: hd
     input:  udp://@239.10.1.1:5000
-    output: udp://239.20.1.1:5000
+    output: udp://239.20.1.1:5001 # each service gets its own SPTS port
     program_id: 200
     video_stream_index: 2
     audio_stream_index: 3

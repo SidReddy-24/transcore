@@ -1,8 +1,8 @@
-"""Builds the ffmpeg command line for one channel (H.264 in -> MPEG-2 TS out)."""
+"""Build FFmpeg command lines for per-service SPTS outputs."""
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from .config import Channel
 
@@ -69,114 +69,92 @@ def _prepare_output(url: str, local_address: str = "") -> str:
     return _udp_options(url, options)
 
 
-def build_command(ch: Channel, ffmpeg: str = "ffmpeg") -> list[str]:
-    return build_mpts_command([ch], ffmpeg)
+def udp_url_with_port(url: str, port: int) -> str:
+    """Return a UDP destination URL using the same address and a new port."""
+    url = _normalise_url(url)
+    if url.startswith("udp://@"):
+        url = "udp://" + url[len("udp://@"):]
+    parsed = urlsplit(url)
+    if parsed.scheme != "udp" or not parsed.hostname:
+        raise ValueError("SPTS output must be a UDP URL with a multicast IP address")
+    try:
+        if parsed.port is None:
+            raise ValueError("SPTS output URL must include a UDP port")
+    except ValueError as exc:
+        raise ValueError("SPTS output URL must include a valid UDP port") from exc
+    if not 1 <= int(port) <= 65535:
+        raise ValueError("SPTS UDP port must be between 1 and 65535")
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    return urlunsplit((parsed.scheme, f"{host}:{int(port)}", parsed.path,
+                       parsed.query, parsed.fragment))
 
 
-def build_mpts_command(channels: list[Channel], ffmpeg: str = "ffmpeg") -> list[str]:
-    """Build one encoder/muxer process for services sharing an input and output.
-
-    The mapped output stream indexes are recorded first, then grouped into
-    MPEG-TS programs with ``-program``. This produces one valid MPTS rather
-    than several encoders racing to write to the same UDP destination.
-    """
-    if not channels:
-        raise ValueError("at least one channel is required")
-    source = channels[0].input
-    destination = channels[0].output
-    input_local_address = channels[0].input_local_address
-    output_local_address = channels[0].output_local_address
-    if any(ch.input != source or ch.output != destination
-           or ch.input_local_address != input_local_address
-           or ch.output_local_address != output_local_address for ch in channels):
-        raise ValueError("all channels in an MPTS must share input, output, and their network interfaces")
+def build_spts_command(ch: Channel, ffmpeg: str = "ffmpeg") -> list[str]:
+    """Build one FFmpeg command that emits only the selected input service."""
 
     cmd = [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats",
         "-progress", "pipe:1", "-fflags", "+genpts+discardcorrupt",
-        "-i", _prepare_input(source, input_local_address),
+        "-i", _prepare_input(ch.input, ch.input_local_address),
     ]
-    maps: list[tuple[Channel, int, int | None, int, int | None]] = []
-    out_stream = 0
-    video_ordinal = 0
-    audio_ordinal = 0
-    # Keep output stream/PID assignment stable across process restarts. The
-    # active set is unordered, so callers may pass channels in arbitrary order.
-    for ch in sorted(channels, key=lambda item: (item.service_id, item.id)):
-        vid = out_stream
-        vid_ordinal = video_ordinal
-        video_ordinal += 1
-        # Program-scoped selectors keep audio and video bound to the chosen
-        # input service. Retain global indexes only for legacy configs that
-        # do not have an input program ID.
-        if ch.program_id is not None:
-            video_map = f"0:p:{ch.program_id}:v:0"
-            audio_map = f"0:p:{ch.program_id}:a:0"
-        else:
-            video_map = f"0:{ch.video_stream_index}"
-            audio_map = (f"0:{ch.audio_stream_index}"
-                         if ch.audio_stream_index is not None else None)
-        cmd += ["-map", video_map]
-        out_stream += 1
-        aud = None
-        aud_ordinal = None
-        if ch.audio_stream_index is not None:
-            aud = out_stream
-            aud_ordinal = audio_ordinal
-            audio_ordinal += 1
-            cmd += ["-map", audio_map or f"0:{ch.audio_stream_index}"]
-            out_stream += 1
-        maps.append((ch, vid, aud, vid_ordinal, aud_ordinal))
+    # Select audio and video from this input program only, preventing an
+    # elementary stream from another service from entering this SPTS.
+    if ch.program_id is not None:
+        video_map = f"0:p:{ch.program_id}:v:0"
+        audio_map = f"0:p:{ch.program_id}:a:0"
+    else:
+        video_map = f"0:{ch.video_stream_index}"
+        audio_map = (f"0:{ch.audio_stream_index}"
+                     if ch.audio_stream_index is not None else None)
+    cmd += ["-map", video_map]
+    if ch.audio_stream_index is not None:
+        cmd += ["-map", audio_map or f"0:{ch.audio_stream_index}"]
 
-    for ch, vid, aud, vid_ordinal, aud_ordinal in maps:
-        p = ch.profile
-        vbps = int(p["video_kbps"]) * 1000
-        hd = int(p["height"]) > 576
-        level = "4" if hd else "8"
-        bufsize = VBV_HIGH_LEVEL if hd else VBV_MAIN_LEVEL
-        scope = f"v:{vid_ordinal}"
-        cmd += [f"-c:{scope}", "mpeg2video", f"-profile:{scope}", "4",
-                f"-level:{scope}", level,
-                f"-filter:{scope}", ",".join((
-                    (["yadif=mode=0:deint=interlaced"] if p["deinterlace"] else [])
-                    + [f"scale={p['width']}:{p['height']}:flags=bicubic",
-                       f"fps={p['fps']}", "setsar=1"])),
-                f"-pix_fmt:{scope}", "yuv420p", f"-g:{scope}", str(p["gop"]),
-                f"-bf:{scope}", str(p["bframes"]), f"-bufsize:{scope}", str(bufsize),
-                f"-threads:{scope}", "1"]
-        if p["rate_mode"] == "vbr":
-            cmd += [f"-b:{scope}", str(vbps),
-                    f"-minrate:{scope}", str(int(p["vbr_min_kbps"]) * 1000),
-                    f"-maxrate:{scope}", str(int(p["vbr_max_kbps"]) * 1000)]
+    p = ch.profile
+    vbps = int(p["video_kbps"]) * 1000
+    hd = int(p["height"]) > 576
+    level = "4" if hd else "8"
+    bufsize = VBV_HIGH_LEVEL if hd else VBV_MAIN_LEVEL
+    vscope = "v:0"
+    cmd += [f"-c:{vscope}", "mpeg2video", f"-profile:{vscope}", "4",
+            f"-level:{vscope}", level,
+            f"-filter:{vscope}", ",".join((
+                (["yadif=mode=0:deint=interlaced"] if p["deinterlace"] else [])
+                + [f"scale={p['width']}:{p['height']}:flags=bicubic",
+                   f"fps={p['fps']}", "setsar=1"])),
+            f"-pix_fmt:{vscope}", "yuv420p", f"-g:{vscope}", str(p["gop"]),
+            f"-bf:{vscope}", str(p["bframes"]), f"-bufsize:{vscope}", str(bufsize),
+            f"-threads:{vscope}", "1"]
+    if p["rate_mode"] == "vbr":
+        cmd += [f"-b:{vscope}", str(vbps),
+                f"-minrate:{vscope}", str(int(p["vbr_min_kbps"]) * 1000),
+                f"-maxrate:{vscope}", str(int(p["vbr_max_kbps"]) * 1000)]
+    else:
+        cmd += [f"-b:{vscope}", str(vbps), f"-minrate:{vscope}", str(vbps),
+                f"-maxrate:{vscope}", str(vbps)]
+    if ch.audio_stream_index is not None:
+        ascope = "a:0"
+        ap = p["audio_kbps"] * 1000
+        if p["audio_codec"] == "copy":
+            cmd += [f"-c:{ascope}", "copy"]
         else:
-            cmd += [f"-b:{scope}", str(vbps), f"-minrate:{scope}", str(vbps),
-                    f"-maxrate:{scope}", str(vbps)]
-        if aud is not None:
-            ascope = f"a:{aud_ordinal}"
-            ap = p["audio_kbps"] * 1000
-            if p["audio_codec"] == "copy":
-                cmd += [f"-c:{ascope}", "copy"]
-            else:
-                cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
-                        f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
-                        # Let audio follow the source timestamps through the
-                        # video fps/deinterlace filters. async=1 only permits
-                        # one sample/second of correction, which is too small
-                        # to correct ordinary transport-stream clock jitter.
-                        f"-filter:{ascope}", "aresample=async=1000"]
+            cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
+                    f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
+                    # Let audio follow source timestamps as video is filtered.
+                    f"-filter:{ascope}", "aresample=async=1000"]
 
-    for ch, vid, aud, _, _ in maps:
-        title = re.sub(r"[:=\r\n]+", " ", ch.name).strip() or f"Program {ch.service_id}"
-        args = ["-program", f"title={title}:program_num={ch.service_id}:st={vid}"]
-        if aud is not None:
-            args[1] += f":st={aud}"
-        cmd += args
+    title = re.sub(r"[:=\r\n]+", " ", ch.name).strip() or f"Program {ch.service_id}"
+    program = f"title={title}:program_num={ch.service_id}:st=0"
+    if ch.audio_stream_index is not None:
+        program += ":st=1"
+    cmd += ["-program", program]
 
     cmd += ["-mpegts_flags", "+resend_headers", "-pcr_period", "40"]
-    if all(ch.profile["rate_mode"] == "cbr" and ch.profile.get("cbr_ts") for ch in channels):
-        total = sum((int(ch.profile["video_kbps"])
-                     + (int(ch.profile["audio_kbps"]) if aud is not None else 0)) * 1000
-                    for ch, _, aud, _, _ in maps)
+    if p["rate_mode"] == "cbr" and p.get("cbr_ts"):
+        total = (int(p["video_kbps"])
+                 + (int(p["audio_kbps"]) if ch.audio_stream_index is not None else 0)) * 1000
         cmd += ["-muxrate", str(int(total * 1.09))]
-    cmd += ["-f", "mpegts", _prepare_output(destination, output_local_address)]
+    cmd += ["-f", "mpegts", _prepare_output(ch.output, ch.output_local_address)]
     return cmd

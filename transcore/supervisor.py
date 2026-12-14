@@ -1,4 +1,4 @@
-"""Supervise one FFmpeg process for each input/output MPTS pair."""
+"""Supervise one FFmpeg process for each input service and SPTS output."""
 from __future__ import annotations
 
 import subprocess
@@ -7,16 +7,19 @@ import threading
 import time
 from collections import deque
 from typing import Any
+from urllib.parse import urlsplit
 
 from .config import Channel, Config, ConfigError, parse_channel, save_config
-from .ffcmd import build_mpts_command
+from .ffcmd import _normalise_url, build_spts_command, udp_url_with_port
 
 STATES = ("stopped", "starting", "running", "stalled", "restarting", "failed")
 
 
 class MuxWorker:
-    """A coordinated encoder/muxer for programs sharing one MPTS endpoint."""
+    """A channel encoder/muxer that writes one SPTS endpoint."""
     def __init__(self, channels: list[Channel], cfg: Config):
+        if len(channels) != 1:
+            raise ValueError("each TransCore worker must contain exactly one SPTS service")
         self.channels = {ch.id: ch for ch in channels}
         self.cfg = cfg
         self.lock = threading.RLock()
@@ -148,8 +151,8 @@ class MuxWorker:
             self.state = "starting"
             self.metrics = {}
             self.last_progress = None
-            cmd = build_mpts_command(selected, self.cfg.ffmpeg)
-            self._log("starting MPTS: " + " ".join(cmd[-1:]))
+            cmd = build_spts_command(selected[0], self.cfg.ffmpeg)
+            self._log("starting SPTS: " + " ".join(cmd[-1:]))
             try:
                 flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
                 self.proc = subprocess.Popen(
@@ -172,9 +175,9 @@ class MuxWorker:
                 ref = self.last_progress or self.started_at
                 if now - ref > restart["stall_seconds"]:
                     self.state = "stalled"
-                    self.last_error = f"no MPTS output progress for {restart['stall_seconds']} s"
+                    self.last_error = f"no SPTS output progress for {restart['stall_seconds']} s"
                     if now - ref > restart["stall_seconds"] * 3:
-                        self._log("stalled too long, restarting MPTS encoder")
+                        self._log("stalled too long, restarting SPTS encoder")
                         self._kill()
                 else:
                     self.state = "running"
@@ -232,7 +235,7 @@ class MuxWorker:
 
 
 class ChannelHandle:
-    """Per-program API facade over its shared MPTS process."""
+    """Per-program API facade over its SPTS process."""
     def __init__(self, channel: Channel, group: MuxWorker):
         self.ch = channel
         self.group = group
@@ -266,7 +269,52 @@ class Supervisor:
         self.cfg = cfg
         self.groups: dict[tuple[str, str, str, str], MuxWorker] = {}
         self.workers: dict[str, ChannelHandle] = {}
+        self._split_legacy_shared_outputs()
         self._rebuild_groups()
+
+    def _split_legacy_shared_outputs(self) -> None:
+        """Migrate saved MPTS destinations to one output port per service."""
+        by_socket: dict[tuple[str, str, int, str], list[Channel]] = {}
+        for ch in self.cfg.channels:
+            url = _normalise_url(ch.output)
+            if url.startswith("udp://@"):
+                url = "udp://" + url[len("udp://@"):]
+            try:
+                parsed = urlsplit(url)
+                if parsed.hostname and parsed.port:
+                    key = (parsed.scheme, parsed.hostname.lower(), parsed.port,
+                           ch.output_local_address)
+                else:
+                    key = (parsed.scheme, parsed.netloc.lower(), 0,
+                           ch.output_local_address)
+            except ValueError as exc:
+                raise ConfigError(f"channel '{ch.id}': invalid output UDP URL: {exc}") from exc
+            by_socket.setdefault(key, []).append(ch)
+
+        shared = {key: channels for key, channels in by_socket.items() if len(channels) > 1}
+        if not shared:
+            return
+        if any(key[0] != "udp" or key[2] == 0 for key in shared):
+            raise ConfigError("SPTS output requires a UDP IP:port for every service")
+
+        occupied = {key for key, channels in by_socket.items() if key not in shared}
+        changed = False
+        for (scheme, host, first_port, interface), channels in shared.items():
+            port = first_port
+            for ch in sorted(channels, key=lambda item: (item.service_id, item.id)):
+                key = (scheme, host, port, interface)
+                while key in occupied and port <= 65535:
+                    port += 1
+                    key = (scheme, host, port, interface)
+                if port > 65535:
+                    raise ConfigError("No free UDP ports remain to split the saved MPTS outputs")
+                ch.output = udp_url_with_port(ch.output, port)
+                ch.raw["output"] = ch.output
+                occupied.add(key)
+                changed = True
+                port += 1
+        if changed:
+            save_config(self.cfg)
 
     @staticmethod
     def _key(ch: Channel) -> tuple[str, str, str, str]:

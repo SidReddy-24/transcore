@@ -14,16 +14,21 @@ TransCore Windows desktop app
    The dashboard opens as a native desktop window, not in an external browser.
    Startup errors are logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
    Keep the app open while channels run.
-4. Enter the input multicast/MPTS URL and the combined output multicast URL.
+4. Enter the input multicast/MPTS URL and the output multicast IP with its starting UDP port.
    Select the Ethernet IPv4 address for **Input network interface** and
    **Output network interface** independently. Choose the card connected to
    each network, or leave either set to Automatic for Windows routing.
 5. Choose Find programs, select the services, set each output service ID,
    SD/HD profile, CBR/VBR mode and bitrate, then add the selected programs.
-6. Edit a program from its dashboard row. Saving changes restarts the shared
-   MPTS encoder briefly so the output program table remains consistent.
+6. TransCore assigns one distinct UDP port to every selected service, starting
+   at the port entered above. The dashboard shows each service's full SPTS URL.
+   For example, base port 5000 assigns 5000, 5001, 5002, and so on, skipping
+   ports already used by TransCore.
+7. Edit a program from its dashboard row. Saving changes restarts only that
+   service's SPTS encoder briefly.
 
-The output is one MPEG transport stream containing the selected programs.
+Each output URL carries one MPEG transport stream program (SPTS). Receivers
+should join the multicast group and the service's assigned UDP port.
 FFmpeg and ffprobe are included in the folder. Python is not required.
 See ARCHITECTURE.md for the full media and application workflow.
 
