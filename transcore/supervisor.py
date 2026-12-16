@@ -330,7 +330,14 @@ class Supervisor:
         for key, channels in by_key.items():
             group = old_groups.get(key)
             if group:
-                group.replace_channels(channels)
+                # Rebuilding the index after editing one channel must not
+                # restart every other running SPTS worker. Only replace the
+                # worker's channel objects when its own membership changed or
+                # one of its channel objects was actually updated.
+                unchanged = (len(group.channels) == len(channels) and
+                             all(group.channels.get(ch.id) is ch for ch in channels))
+                if not unchanged:
+                    group.replace_channels(channels)
             else:
                 group = MuxWorker(channels, self.cfg)
             self.groups[key] = group
