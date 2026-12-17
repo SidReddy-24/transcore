@@ -83,6 +83,14 @@
             color: var(--fault); font-weight: 600; }
   #licenseBanner.demo { background: var(--warn-bg); color: var(--warn); }
   #licenseBanner.paid { background: var(--ok-bg); color: var(--ok); }
+  #loginGate { position:fixed; inset:0; z-index:10; display:grid; place-items:center; padding:20px;
+    background:rgba(15,22,29,.72); }
+  #loginGate[hidden] { display:none; }
+  #loginCard { width:min(520px,94vw); padding:28px; border-radius:10px; background:var(--panel);
+    box-shadow:0 18px 60px rgba(0,0,0,.3); }
+  #loginCard h2 { margin:0 0 8px; }
+  #loginMessage { min-height:1.5em; color:var(--muted); }
+  #pairCode { font:700 24px/1.4 ui-monospace,Consolas,monospace; letter-spacing:.08em; }
   .actions button.del { color: var(--fault); }
   .inline { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .program-box { max-height:48vh; overflow:auto; border:1px solid var(--rule); border-radius:5px; }
@@ -101,6 +109,13 @@
 </style>
 </head>
 <body>
+<div id="loginGate" hidden><section id="loginCard"><h2>Sign in to TransCore</h2>
+  <p>Sign in through the secure customer portal to activate this computer. Your administrator must approve the account first.</p>
+  <p id="loginMessage">Sign in is required to run TransCore.</p>
+  <div id="pairCode" hidden></div>
+  <p><button id="loginBtn" class="primary">Sign in / authorize this computer</button></p>
+  <small>TransCore will open the portal in your default browser. Return here after approval; activation completes automatically.</small>
+</section></div>
 <header>
   <h1>TransCore</h1>
   <div class="counts" id="counts" aria-live="polite"></div>
@@ -256,6 +271,14 @@ async function refreshLicense() {
   try {
     licenseState = await call('/api/license');
     if (!licenseState) return;
+    if (licenseState.type === 'portal') {
+      $('#loginGate').hidden = Boolean(licenseState.valid);
+      $('#loginMessage').textContent = licenseState.message || (licenseState.valid ? 'Signed in.' : 'Sign in is required.');
+      $('#pairCode').hidden = !licenseState.login_pending;
+      $('#pairCode').textContent = licenseState.user_code ? licenseState.user_code.match(/.{1,4}/g).join('-') : '';
+      $('#addBtn').disabled = !licenseState.valid;
+      $('#startAll').disabled = !licenseState.valid;
+    }
     const el = $('#licenseBanner');
     el.hidden = false;
     el.className = licenseState.valid ? licenseState.type : '';
@@ -265,12 +288,36 @@ async function refreshLicense() {
       el.textContent = `Paid license active${licenseState.expires_at ? ` until ${new Date(licenseState.expires_at * 1000).toLocaleString()}` : ''}. PC ID: ${licenseState.machine_id}.`;
     } else if (licenseState.valid) {
       el.hidden = true;
+      $('#addBtn').disabled = false; $('#startAll').disabled = false;
     } else {
       el.textContent = `${licenseState.message || 'TransCore license expired.'} Channel processing is disabled. PC ID: ${licenseState.machine_id}.`;
       $('#addBtn').disabled = true; $('#startAll').disabled = true;
     }
   } catch (e) {}
 }
+
+let portalPollTimer = null;
+$('#loginBtn').onclick = async () => {
+  const button = $('#loginBtn'); button.disabled = true;
+  $('#loginMessage').textContent = 'Contacting the TransCore portal…';
+  try {
+    const result = await postJson('/api/portal/login', 'POST', {});
+    $('#loginMessage').textContent = `Browser opened. Enter or confirm this code on the portal: ${result.user_code}`;
+    $('#pairCode').hidden = false;
+    $('#pairCode').textContent = result.user_code.match(/.{1,4}/g).join('-');
+    if (portalPollTimer) clearInterval(portalPollTimer);
+    portalPollTimer = setInterval(async () => {
+      try {
+        const state = await postJson('/api/portal/poll', 'POST', {});
+        licenseState = state;
+        $('#loginMessage').textContent = state.message || 'Signed in. Starting TransCore…';
+        if (state.valid) { clearInterval(portalPollTimer); portalPollTimer = null; refresh(); }
+      } catch (error) { $('#loginMessage').textContent = error.message; }
+    }, Math.max(1500, Number(result.poll_interval || 3) * 1000));
+  } catch (error) {
+    $('#loginMessage').textContent = error.message;
+  } finally { button.disabled = false; }
+};
 
 async function refresh() {
   refreshLicense();

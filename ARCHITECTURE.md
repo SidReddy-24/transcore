@@ -63,6 +63,40 @@ flowchart LR
     H --> I[Download ZIP and extract on Windows laptop]
 ```
 
+## Customer account and license workflow
+
+```mermaid
+sequenceDiagram
+    participant Operator
+    participant App as TransCore Windows app
+    participant Browser
+    participant Portal as Vercel portal
+    participant DB as PostgreSQL on Neon
+    participant Admin as TransCore admin
+    Operator->>App: Launch app and select Sign in
+    App->>Portal: Create short-lived device request
+    App->>Browser: Open portal with one-time pairing code
+    Operator->>Browser: Register or log in; verify email
+    Browser->>Portal: Confirm pairing and request access
+    Portal->>DB: Check account approval and trial expiry
+    alt Pending or blocked
+        Portal-->>Browser: Show pending/denied/revoked status
+    else Approved
+        Portal->>Portal: Sign machine-bound license with private key
+        Portal->>DB: Store authorization for this device request
+        App->>Portal: Poll with one-time device secret
+        Portal-->>App: Return signed, expiring license
+        App->>App: Verify using bundled public key and machine ID
+        App-->>Operator: Activate session and start configured channels
+    end
+    Admin->>Portal: Approve, deny, revoke; set trial duration
+    Portal->>DB: Save customer entitlement and expiry
+```
+
+The portal is a separate Next.js app under `portal/`. It uses Better Auth for email/password and verification, PostgreSQL for users and entitlement/device records, and a Resend sender for verification and password reset. Put its directory in a Vercel project, use Neon through the Vercel Marketplace, apply `portal/migrations` with `npm run db:migrate`, and add `portal_url.txt` beside the licensed Windows executable. Configure the `TRANSCORE_PORTAL_URL` GitHub repository variable before producing the customer artifact. The private Ed25519 signing key belongs in Vercel only; the Windows app includes its public key.
+
+New accounts remain pending until the configured admin email approves them and assigns a trial term. The app opens the system browser for account authentication and returns to its native desktop window for activation. It requires browser authorization on every app launch; only a signed, machine-bound license is cached for the active session.
+
 The laptop does not need Python. It does need WebView2 Runtime; the package includes a helper installer for machines where it is absent. The GitHub Actions artifact is separate from source files in the repository.
 
 ## Resource and capacity notes

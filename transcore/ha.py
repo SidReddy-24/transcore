@@ -30,6 +30,7 @@ class HAManager:
         self.peer_info: dict[str, Any] = {}
         self._bad_since: float | None = None
         self._stop = threading.Event()
+        self._started = False
         self.events: list[str] = []
 
     # ---- helpers ---------------------------------------------------------
@@ -102,8 +103,9 @@ class HAManager:
 
     # ---- monitor loop ------------------------------------------------------
     def start(self) -> None:
-        if self.role == "off":
+        if self.role == "off" or self._started:
             return
+        self._started = True
         threading.Thread(target=self._loop, name="ha", daemon=True).start()
 
     def stop(self) -> None:

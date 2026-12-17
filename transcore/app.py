@@ -20,6 +20,7 @@ from .config import APP_DIR, ConfigError, load_config, normalize_local_address
 from .ffcmd import _normalise_url, _prepare_input, udp_url_with_port
 from .ha import HAManager
 from .licensing import LicenseManager
+from .portal_auth import PortalAuthManager, PortalAuthError
 from .supervisor import Supervisor
 import psutil
 
@@ -66,19 +67,23 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
     token = os.environ.get("TRANSCORE_TOKEN", "")
     license_required = bool(getattr(sys, "TRANSCORE_LICENSE_REQUIRED", getattr(sys, "frozen", False)))
-    licensing = LicenseManager(APP_DIR, strict=license_required)
+    portal = PortalAuthManager(APP_DIR)
+    licensing = LicenseManager(APP_DIR, strict=license_required and not portal.enabled)
+    app.extensions["transcore_portal"] = portal
     app.extensions["transcore_license"] = licensing
     # Start activation on the first packaged launch, even before a user opens a channel.
     licensing.status()
 
     @app.before_request
     def enforce_license():
-        if not licensing.strict or request.method in ("GET", "HEAD", "OPTIONS"):
+        if not licensing.strict and not portal.enabled:
+            return None
+        if request.method in ("GET", "HEAD", "OPTIONS") or request.path in ("/api/portal/login", "/api/portal/poll"):
             return None
         # Preserve stop controls after expiry so operators can always take channels off air.
         if request.path.endswith("/stop") or request.path == "/api/all/stop":
             return None
-        state = licensing.status()
+        state = portal.status() if portal.enabled else licensing.status()
         if not state["valid"]:
             return jsonify({"error": state.get("message") or "A valid TransCore license is required.",
                             "license": state}), 403
@@ -86,7 +91,27 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
 
     @app.get("/api/license")
     def license_status():
-        return jsonify(licensing.status())
+        return jsonify(portal.status() if portal.enabled else licensing.status())
+
+    @app.post("/api/portal/login")
+    def portal_login():
+        if not portal.enabled:
+            return jsonify({"error": "Online portal sign-in is not configured."}), 404
+        try:
+            return jsonify(portal.start_login())
+        except PortalAuthError as exc:
+            return jsonify({"error": str(exc)}), 502
+
+    @app.post("/api/portal/poll")
+    def portal_poll():
+        if not portal.enabled:
+            return jsonify({"error": "Online portal sign-in is not configured."}), 404
+        state = portal.poll()
+        if state.get("valid") and ha.mode == "active":
+            sup.start_autostart()
+        if state.get("valid"):
+            ha.start()
+        return jsonify(state)
 
     def guard() -> None:
         """If TRANSCORE_TOKEN is set, every control call must send it."""
@@ -358,8 +383,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
     licensing = app.extensions["transcore_license"]
+    portal = app.extensions["transcore_portal"]
     license_state = licensing.status()
-    if not license_state["valid"]:
+    if not portal.enabled and not license_state["valid"]:
         print(f"TransCore license error: {license_state.get('message', 'invalid license')}", file=sys.stderr)
         return 3
     if args.check:
@@ -369,13 +395,19 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     atexit.register(sup.stop_all)
     ha.decide_initial()
-    if licensing.strict:
+    if licensing.strict or portal.enabled:
         import threading
         import time
         def monitor_license() -> None:
+            last_portal_check = 0.0
             while True:
                 time.sleep(5)
-                if not licensing.status()["valid"]:
+                if portal.enabled and portal.status()["valid"] and time.monotonic() - last_portal_check >= 60:
+                    state = portal.refresh_entitlement()
+                    last_portal_check = time.monotonic()
+                else:
+                    state = portal.status() if portal.enabled else licensing.status()
+                if not state["valid"]:
                     sup.stop_all()
                     ha.stop()
                     return
@@ -384,9 +416,10 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     except (ValueError, OSError):
         pass
-    if ha.mode == "active":
+    if ha.mode == "active" and (portal.status()["valid"] if portal.enabled else licensing.status()["valid"]):
         sup.start_autostart()
-    ha.start()
+    if not portal.enabled or portal.status()["valid"]:
+        ha.start()
     print(f"TransCore running: {len(sup.workers)} programs, {len(sup.groups)} SPTS output(s)")
     if getattr(sys, "frozen", False) and not args.no_browser:
         server = None
