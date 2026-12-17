@@ -31,6 +31,7 @@ class HAManager:
         self._bad_since: float | None = None
         self._stop = threading.Event()
         self._started = False
+        self.can_transcode = lambda: True
         self.events: list[str] = []
 
     # ---- helpers ---------------------------------------------------------
@@ -95,7 +96,8 @@ class HAManager:
             self._peer_post("/api/ha/standby")
             time.sleep(1.0)
         self._set("active", reason)
-        self.sup.start_autostart()
+        if self.can_transcode():
+            self.sup.start_autostart()
 
     def go_standby(self, reason: str) -> None:
         self._set("standby", reason)

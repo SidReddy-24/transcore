@@ -69,6 +69,7 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     license_required = bool(getattr(sys, "TRANSCORE_LICENSE_REQUIRED", getattr(sys, "frozen", False)))
     portal = PortalAuthManager(APP_DIR)
     licensing = LicenseManager(APP_DIR, strict=license_required and not portal.enabled)
+    ha.can_transcode = lambda: (portal.status()["valid"] if portal.enabled else licensing.status()["valid"])
     app.extensions["transcore_portal"] = portal
     app.extensions["transcore_license"] = licensing
     # Start activation on the first packaged launch, even before a user opens a channel.
@@ -78,7 +79,8 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     def enforce_license():
         if not licensing.strict and not portal.enabled:
             return None
-        if request.method in ("GET", "HEAD", "OPTIONS") or request.path in ("/api/portal/login", "/api/portal/poll"):
+        if request.method in ("GET", "HEAD", "OPTIONS") or request.path in (
+            "/api/portal/open-activation", "/api/portal/activate"):
             return None
         # Preserve stop controls after expiry so operators can always take channels off air.
         if request.path.endswith("/stop") or request.path == "/api/all/stop":
@@ -93,20 +95,25 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     def license_status():
         return jsonify(portal.status() if portal.enabled else licensing.status())
 
-    @app.post("/api/portal/login")
-    def portal_login():
+    @app.post("/api/portal/open-activation")
+    def portal_open_activation():
         if not portal.enabled:
             return jsonify({"error": "Online portal sign-in is not configured."}), 404
         try:
-            return jsonify(portal.start_login())
+            return jsonify(portal.open_activation_page())
         except PortalAuthError as exc:
-            return jsonify({"error": str(exc)}), 502
+            return jsonify({"error": str(exc)}), 400
 
-    @app.post("/api/portal/poll")
-    def portal_poll():
+    @app.post("/api/portal/activate")
+    def portal_activate():
         if not portal.enabled:
-            return jsonify({"error": "Online portal sign-in is not configured."}), 404
-        state = portal.poll()
+            return jsonify({"error": "Online activation is not configured."}), 404
+        data = request.get_json(silent=True) or {}
+        activation_key = str(data.get("activation_key", ""))
+        try:
+            state = portal.install_activation_key(activation_key)
+        except PortalAuthError as exc:
+            return jsonify({"error": str(exc)}), 400
         if state.get("valid") and ha.mode == "active":
             sup.start_autostart()
         if state.get("valid"):
@@ -399,18 +406,14 @@ def main(argv: list[str] | None = None) -> int:
         import threading
         import time
         def monitor_license() -> None:
-            last_portal_check = 0.0
             while True:
                 time.sleep(5)
-                if portal.enabled and portal.status()["valid"] and time.monotonic() - last_portal_check >= 60:
-                    state = portal.refresh_entitlement()
-                    last_portal_check = time.monotonic()
-                else:
-                    state = portal.status() if portal.enabled else licensing.status()
+                state = portal.status() if portal.enabled else licensing.status()
                 if not state["valid"]:
                     sup.stop_all()
-                    ha.stop()
-                    return
+                    if not portal.enabled:
+                        ha.stop()
+                        return
         threading.Thread(target=monitor_license, name="transcore-license-monitor", daemon=True).start()
     try:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))

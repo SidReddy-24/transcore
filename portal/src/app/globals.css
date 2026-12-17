@@ -32,4 +32,6 @@ input:focus, select:focus { outline: 2px solid #91bdf2; border-color: var(--blue
 .customer small { display: block; color: var(--muted); }
 .tableHead { display: grid; grid-template-columns: minmax(190px,1fr) 130px 120px auto; gap: 12px; padding: 12px 0; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; }
 .code { font: 700 21px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 2px; padding: 14px; background: #f3f6fa; border: 1px dashed #94a3b8; border-radius: 8px; text-align: center; }
+.machineCode { display:block; overflow-wrap:anywhere; padding:10px; border-radius:6px; background:#f3f6fa; font:13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.activationKey { width:100%; min-height:100px; resize:vertical; padding:10px; border:1px solid #bac7d6; border-radius:8px; background:white; color:var(--ink); font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 700px) { .customer, .tableHead { grid-template-columns: 1fr 1fr; } .topbar { align-items: flex-start; gap: 18px; flex-direction: column; } }

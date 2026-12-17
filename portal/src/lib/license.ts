@@ -37,8 +37,5 @@ export function signOnlineLicense(input: {
   };
   const bytes = Buffer.from(canonicalize(payload), "ascii");
   const signature = sign(null, bytes, createPrivateKey(privatePem));
-  return {
-    payload: bytes.toString("base64"),
-    signature: signature.toString("base64"),
-  };
+  return `TC1.${bytes.toString("base64url")}.${signature.toString("base64url")}`;
 }
