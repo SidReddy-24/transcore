@@ -8,7 +8,7 @@ TransCore Windows desktop app
 3. Double-click Start-TransCore.bat to launch the app. Keep the command window open
    while TransCore is running; it will display the exit code if the app closes.
    The launcher clears Windows' download block from bundled runtime files. The
-   included demo license starts its 72-hour timer on first launch and is tied to
+   included demo license starts its 7-day timer on first launch and is tied to
    this Windows installation. The remaining demo time and PC ID appear in the app.
    Keep the original TransCore.license file beside TransCore.exe; do not delete it.
    The dashboard opens as a native desktop window, not in an external browser.
@@ -39,7 +39,7 @@ multicast routing, interface selection, firewall settings, and input URL.
 
 Demo and paid licensing
 -----------------------
-The demo works for 72 hours from first launch. TransCore stores its activation
+The demo works for 7 days from first launch. TransCore stores its activation
 record in the Windows user profile and registry, protected with Windows DPAPI,
 so restarting the app does not restart the trial. The computer clock must not
 be moved backwards. After expiry, encoding controls are disabled and running

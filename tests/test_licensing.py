@@ -40,7 +40,7 @@ class LicenseTests(unittest.TestCase):
         self.now[0] += 37
         self.assertEqual(self.manager.status()['remaining_seconds'], DEMO_DURATION_SECONDS - 37)
 
-    def test_demo_expires_at_72_hours(self):
+    def test_demo_expires_at_7_days(self):
         self.assertTrue(self.manager.status()['valid'])
         self.now[0] += DEMO_DURATION_SECONDS
         state = self.manager.status()

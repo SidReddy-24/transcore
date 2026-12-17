@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 
 PRODUCT = "TransCore"
-DEMO_DURATION_SECONDS = 72 * 60 * 60
+DEMO_DURATION_SECONDS = 7 * 24 * 60 * 60
 
 
 class LicenseError(ValueError):
@@ -93,9 +93,13 @@ class LicenseManager:
         license_id = str(payload.get("license_id", ""))
         kind = payload.get("type")
         if kind == "demo":
-            duration = int(payload.get("duration_seconds", 0))
-            if not 0 < duration <= 7 * 24 * 60 * 60:
+            signed_duration = int(payload.get("duration_seconds", 0))
+            if not 0 < signed_duration <= 7 * 24 * 60 * 60:
                 raise LicenseError("the demo duration in the license is invalid")
+            # The signed demo license grants demo access; this build sets the
+            # trial term so the signed package can receive a term update
+            # without changing the signing key.
+            duration = DEMO_DURATION_SECONDS
             state = self._read_state()
             now = int(self.clock())
             if state is None:
@@ -114,7 +118,7 @@ class LicenseManager:
             remaining = max(0, expires_at - effective_now)
             if effective_now >= expires_at:
                 return self._result(False, "demo", license_id, expires_at, 0,
-                                    "The 72-hour demo period has expired.")
+                                    "The 7-day demo period has expired.")
             if effective_now - last_seen >= 15:
                 state["last_seen_at"] = effective_now
                 self._write_state(state)

@@ -139,7 +139,7 @@ channels: []
   }
   Assert $ready 'Packaged TransCore API did not become ready.'
   $license = Invoke-RestMethod "$baseUrl/api/license" -TimeoutSec 5
-  Assert ($license.valid -and $license.type -eq 'demo' -and $license.remaining_seconds -gt 0 -and $license.remaining_seconds -le 259200) 'Packaged app did not activate the signed 72-hour demo license.'
+  Assert ($license.valid -and $license.type -eq 'demo' -and $license.remaining_seconds -gt 0 -and $license.remaining_seconds -le 604800) 'Packaged app did not activate the 7-day demo.'
   Assert ($license.machine_id.Length -eq 32) 'Packaged app did not expose its PC ID for paid-license issuance.'
   $info = Invoke-RestMethod "$baseUrl/api/info" -TimeoutSec 5
   Assert $info.ffmpeg_ok 'TransCore API could not launch its bundled FFmpeg.'

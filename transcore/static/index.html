@@ -260,7 +260,7 @@ async function refreshLicense() {
     el.hidden = false;
     el.className = licenseState.valid ? licenseState.type : '';
     if (licenseState.type === 'demo' && licenseState.valid) {
-      el.textContent = `Demo license: ${fmtUp(licenseState.remaining_seconds)} remaining (72 hours from first launch). PC ID: ${licenseState.machine_id}. Replace TransCore.license with your paid license file and restart to activate.`;
+      el.textContent = `Demo license: ${fmtUp(licenseState.remaining_seconds)} remaining (7 days from first launch). PC ID: ${licenseState.machine_id}. Replace TransCore.license with your paid license file and restart to activate.`;
     } else if (licenseState.type === 'paid' && licenseState.valid) {
       el.textContent = `Paid license active${licenseState.expires_at ? ` until ${new Date(licenseState.expires_at * 1000).toLocaleString()}` : ''}. PC ID: ${licenseState.machine_id}.`;
     } else if (licenseState.valid) {

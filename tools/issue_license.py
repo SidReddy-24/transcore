@@ -20,7 +20,6 @@ def main() -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('machine-id', help='print the machine ID used for a paid license')
     demo = sub.add_parser('demo', help='issue a signed demo license')
-    demo.add_argument('--hours', type=int, default=72)
     demo.add_argument('--output', type=Path, default=Path('TransCore.license'))
     paid = sub.add_parser('paid', help='issue a paid license bound to one PC')
     paid.add_argument('--machine-id', required=True)
@@ -38,9 +37,7 @@ def main() -> int:
     license_id = f'TC-{args.command.upper()}-{uuid.uuid4().hex[:12].upper()}'
     payload = {'product': PRODUCT, 'license_id': license_id, 'type': args.command}
     if args.command == 'demo':
-        if args.hours < 1 or args.hours > 168:
-            parser.error('--hours must be between 1 and 168')
-        payload['duration_seconds'] = args.hours * 3600
+        payload['duration_seconds'] = DEMO_DURATION_SECONDS
     else:
         machine_id = args.machine_id.strip().upper()
         if len(machine_id) != 32 or any(c not in '0123456789ABCDEF' for c in machine_id):
