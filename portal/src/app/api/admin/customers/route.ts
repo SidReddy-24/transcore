@@ -37,10 +37,10 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as null | { userId?: string; action?: string; trialDays?: number };
   const userId = body?.userId?.trim();
   const action = body?.action;
-  if (!userId || !["approve", "deny", "revoke"].includes(action || "")) {
+  if (!userId || !["approve", "set_timer", "deny", "revoke"].includes(action || "")) {
     return NextResponse.json({ error: "Invalid account action." }, { status: 400 });
   }
-  if (action === "approve") {
+  if (action === "approve" || action === "set_timer") {
     const days = Number(body?.trialDays);
     if (!Number.isInteger(days) || days < 1 || days > 365) {
       return NextResponse.json({ error: "Trial days must be between 1 and 365." }, { status: 400 });
@@ -55,7 +55,8 @@ export async function POST(request: NextRequest) {
          updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
       [userId, days, admin.user.id],
     );
-    return NextResponse.json({ ok: true, status: "approved", trialDays: days });
+    return NextResponse.json({ ok: true, status: "approved", trialDays: days,
+      message: action === "set_timer" ? "Timer updated. The new term starts now." : "Account approved and timer started." });
   }
   const status = action === "deny" ? "denied" : "revoked";
   const result = await db.query(
