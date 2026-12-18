@@ -9,11 +9,8 @@ TransCore Windows desktop app
    while TransCore is running; it will display the exit code if the app closes.
    The launcher clears Windows' download block from bundled runtime files. The
    included demo license starts its 7-day timer on first launch and is tied to
-   this Windows installation unless the package has a deployed portal URL in
-   portal_url.txt. With a portal URL, the native TransCore window shows its
-   Computer ID and an activation screen. Click Login and get activation key to
-   open the website, sign in, and copy the key back into the app. TransCore
-   unlocks after the pasted key is verified. The admin chooses the trial term.
+   this Windows installation. The remaining demo time and PC ID appear in the app.
+   Keep the original TransCore.license file beside TransCore.exe; do not delete it.
    The dashboard opens as a native desktop window, not in an external browser.
    Startup errors are logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
    Keep the app open while channels run.
@@ -42,13 +39,7 @@ multicast routing, interface selection, firewall settings, and input URL.
 
 Demo and paid licensing
 -----------------------
-If portal_url.txt contains a deployed HTTPS URL, account approval and the trial
-term are controlled in the TransCore web portal. The customer gets an activation
-key for the Computer ID displayed in the app, pastes it into the app, and the
-app verifies it locally with the bundled public key. The signed expiry is saved
-in the Windows user profile and survives restarts. If portal_url.txt is still
-the YOUR-VERCEL placeholder, the package uses the included local 7-day demo.
-That fallback works for 7 days from first launch. TransCore stores its activation
+The demo works for 7 days from first launch. TransCore stores its activation
 record in the Windows user profile and registry, protected with Windows DPAPI,
 so restarting the app does not restart the trial. The computer clock must not
 be moved backwards. After expiry, encoding controls are disabled and running

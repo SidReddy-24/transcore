@@ -63,41 +63,6 @@ flowchart LR
     H --> I[Download ZIP and extract on Windows laptop]
 ```
 
-## Customer account and license workflow
-
-```mermaid
-sequenceDiagram
-    participant Operator
-    participant App as TransCore native Windows app
-    participant Browser
-    participant Portal as Vercel portal
-    participant DB as PostgreSQL on Neon
-    participant Admin as TransCore admin
-    Operator->>App: Launch the EXE
-    App-->>Operator: Show locked activation screen and Computer ID
-    Operator->>App: Click Login and get activation key
-    App->>Browser: Open portal /activate with Computer ID
-    Operator->>Browser: Register or log in; verify email
-    Browser->>Portal: Request activation key for Computer ID
-    Portal->>DB: Check approval and trial expiry
-    alt Pending, denied, revoked, or expired
-        Portal-->>Browser: Explain why a key cannot be issued
-    else Approved and active
-        Portal->>Portal: Sign key for this Computer ID and expiry
-        Portal-->>Browser: Display copyable activation key
-        Operator->>App: Paste key and click Activate
-        App->>App: Verify signature, product, Computer ID, and expiry
-        App->>App: Save key locally and unlock controls
-        App-->>Operator: Start using TransCore
-    end
-    Admin->>Portal: Approve, deny, revoke; set trial duration
-    Portal->>DB: Save customer entitlement and expiry
-```
-
-The portal is a separate Next.js app under `portal/`. It uses Better Auth for email/password and verification, PostgreSQL for users and entitlements, and a Resend sender for verification and password reset. Put its directory in a Vercel project, use Neon through the Vercel Marketplace, apply `portal/migrations` with `npm run db:migrate`, and add `portal_url.txt` beside the licensed Windows executable. Configure the `TRANSCORE_PORTAL_URL` GitHub repository variable before producing the customer artifact. The private Ed25519 signing key belongs in Vercel only; the Windows app includes its public key.
-
-New accounts remain pending until the configured admin email approves them and assigns a trial term. The app itself stays native: it opens the system browser only when the operator asks for a key, then the operator copies the signed key from the website and pastes it into the app. The app verifies and saves that machine-bound key locally. It does not automatically sign in, pair devices, or poll the portal. An issued key works until its signed expiry; revoking an account prevents new keys but does not invalidate a key already issued.
-
 The laptop does not need Python. It does need WebView2 Runtime; the package includes a helper installer for machines where it is absent. The GitHub Actions artifact is separate from source files in the repository.
 
 ## Resource and capacity notes

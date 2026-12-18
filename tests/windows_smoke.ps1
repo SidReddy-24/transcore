@@ -198,42 +198,7 @@ channels: []
     }
     Assert ($meanVolumes[$expectedFrequency] -gt ($meanVolumes[$otherFrequency] + 10)) "Service $($channel.program_id) audio does not match its expected $expectedFrequency Hz source tone."
   }
-
-  # Verify the customer activation-key workflow starts locked and does not
-  # silently fall through to the local demo when a portal URL is configured.
-  $portalUrlPath = Join-Path $AppDirectory 'portal_url.txt'
-  $originalPortalUrl = Get-Content $portalUrlPath -Raw
-  try {
-    Set-Content -Path $portalUrlPath -Value 'https://portal-ci.example.invalid' -NoNewline
-    @"
-server:
-  host: 127.0.0.1
-  port: 18082
-channels: []
-"@ | Set-Content -Path (Join-Path $temp 'portal.yaml') -Encoding UTF8
-    $portalProcess = Start-Process -FilePath $exe -ArgumentList @('--config', (Join-Path $temp 'portal.yaml'), '--no-browser') -WorkingDirectory $AppDirectory -PassThru
-    $portalBase = 'http://127.0.0.1:18082'
-    $portalReady = $false
-    for ($i = 0; $i -lt 30; $i++) {
-      if ($portalProcess.HasExited) { throw "Portal-mode packaged app exited early with code $($portalProcess.ExitCode)." }
-      try { $null = Invoke-RestMethod "$portalBase/api/status" -TimeoutSec 2; $portalReady = $true; break } catch { Start-Sleep -Seconds 1 }
-    }
-    Assert $portalReady 'Portal-mode packaged app did not become ready.'
-    $portalLicense = Invoke-RestMethod "$portalBase/api/license" -TimeoutSec 5
-    Assert (-not $portalLicense.valid -and $portalLicense.type -eq 'portal' -and $portalLicense.machine_id.Length -eq 32) 'Portal-mode app should wait for a pasted activation key.'
-    $portalDashboard = Invoke-WebRequest "$portalBase/" -TimeoutSec 5
-    Assert ($portalDashboard.Content.Contains('Login and get activation key') -and $portalDashboard.Content.Contains('Paste the activation key')) 'The locked app screen does not show the website and paste-key workflow.'
-    $fakeKey = Invoke-WebRequest -Method Post -Uri "$portalBase/api/portal/activate" -ContentType 'application/json' -Body '{"activation_key":"not-a-valid-key"}' -SkipHttpErrorCheck
-    Assert ($fakeKey.StatusCode -eq 400) 'The packaged app did not reject an invalid activation key.'
-    $blocked = Invoke-WebRequest -Method Post -Uri "$portalBase/api/all/start" -SkipHttpErrorCheck
-    Assert ($blocked.StatusCode -eq 403) 'Portal-mode app allowed channel controls before activation.'
-    Stop-Process -Id $portalProcess.Id -Force -ErrorAction SilentlyContinue
-    $portalProcess = $null
-  } finally {
-    Set-Content -Path $portalUrlPath -Value $originalPortalUrl.Trim() -NoNewline
-    if ($portalProcess -and -not $portalProcess.HasExited) { Stop-Process -Id $portalProcess.Id -Force -ErrorAction SilentlyContinue }
-  }
-  Write-Host 'PASS: packaged EXE, native window, local demo, portal activation gate, fake-key rejection, protected controls, two correct SPTS outputs, and matching audio/video.'
+  Write-Host 'PASS: packaged EXE, desktop window, two SPTS outputs, matching red/blue video, matching 440/880 Hz audio, and output probes.'
 }
 finally {
   foreach ($process in @($appProcess, $uiProcess)) {

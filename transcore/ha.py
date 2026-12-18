@@ -30,8 +30,6 @@ class HAManager:
         self.peer_info: dict[str, Any] = {}
         self._bad_since: float | None = None
         self._stop = threading.Event()
-        self._started = False
-        self.can_transcode = lambda: True
         self.events: list[str] = []
 
     # ---- helpers ---------------------------------------------------------
@@ -96,8 +94,7 @@ class HAManager:
             self._peer_post("/api/ha/standby")
             time.sleep(1.0)
         self._set("active", reason)
-        if self.can_transcode():
-            self.sup.start_autostart()
+        self.sup.start_autostart()
 
     def go_standby(self, reason: str) -> None:
         self._set("standby", reason)
@@ -105,9 +102,8 @@ class HAManager:
 
     # ---- monitor loop ------------------------------------------------------
     def start(self) -> None:
-        if self.role == "off" or self._started:
+        if self.role == "off":
             return
-        self._started = True
         threading.Thread(target=self._loop, name="ha", daemon=True).start()
 
     def stop(self) -> None:

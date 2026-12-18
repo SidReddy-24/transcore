@@ -5,29 +5,6 @@ on:
   push:
     branches: [main]
 jobs:
-  portal-build:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: portal
-    env:
-      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/transcore
-      BETTER_AUTH_SECRET: ci-only-secret-replace-this-with-at-least-32-bytes
-      BETTER_AUTH_URL: https://transcore-ci.example.invalid
-      NEXT_PUBLIC_APP_URL: https://transcore-ci.example.invalid
-      RESEND_API_KEY: re_ci_placeholder
-      AUTH_EMAIL_FROM: TransCore CI <ci@example.invalid>
-      TRANSCORE_ADMIN_EMAIL: admin@example.invalid
-      TRANSCORE_LICENSE_PRIVATE_KEY: CI_PLACEHOLDER_NOT_A_REAL_KEY
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install portal dependencies
-        run: npm install --no-audit --no-fund
-      - name: Build Vercel portal
-        run: npm run build
   build:
     runs-on: windows-latest
     steps:
@@ -40,9 +17,9 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Build customer unlicensed exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/unlicensed --workpath build/unlicensed --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" --add-data "transcore/portal_license_public_key.pem;transcore" run_transcore.py
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/unlicensed --workpath build/unlicensed --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Build client demo-licensed exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" --add-data "transcore/portal_license_public_key.pem;transcore" run_transcore.py
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Download FFmpeg for both packages
         shell: pwsh
         run: |
@@ -55,7 +32,7 @@ jobs:
           $unlicensed = "dist/unlicensed/TransCore"
           $licensed = "dist/licensed/TransCore"
           foreach ($target in @($unlicensed, $licensed)) {
-            Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf, portal_url.txt $target
+            Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf $target
             Copy-Item Start-TransCore.bat, Install-WebView2.bat $target
           }
           Copy-Item README_WINDOWS_UNLICENSED.txt "$unlicensed/README.txt"
@@ -70,12 +47,6 @@ jobs:
       - name: Test both packaged builds and client application
         shell: pwsh
         run: ./tests/windows_smoke.ps1 -AppDirectory "dist/licensed/TransCore" -UnlicensedAppDirectory "dist/unlicensed/TransCore"
-      - name: Configure portal URL for customer package
-        if: ${{ vars.TRANSCORE_PORTAL_URL != '' }}
-        shell: pwsh
-        env:
-          TRANSCORE_PORTAL_URL: ${{ vars.TRANSCORE_PORTAL_URL }}
-        run: Set-Content -Path "dist/licensed/TransCore/portal_url.txt" -Value $env:TRANSCORE_PORTAL_URL -NoNewline
       - uses: actions/upload-artifact@v4
         with:
           name: TransCore-windows-unlicensed
