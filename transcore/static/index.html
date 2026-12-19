@@ -276,10 +276,11 @@ async function refreshLicense() {
       : licenseState.type === 'paid'
         ? `Paid license active${licenseState.expires_at ? ` until ${new Date(licenseState.expires_at * 1000).toLocaleDateString()}` : ' (perpetual)'}. Up to ${licenseState.max_channels || 50} programs.`
         : licenseState.valid ? 'TransCore is ready.' : 'Activation required. Processing is disabled.';
+    const displayMessage = validMessage;
     if (!el.dataset.activationUi) {
       el.innerHTML = `<strong id="licenseSummary"></strong> <span>PC ID: <code>${esc(licenseState.machine_id)}</code></span>` +
         `<details><summary id="activationSummary"></summary>` +
-        `<p>After purchase, paste the activation key provided by TransCore. For primary/standby, activate both PCs using the same issued key.</p>` +
+        `<p>Paste the demo or paid activation key provided by TransCore. For primary/standby, activate both PCs using the same issued key.</p>` +
         `<textarea id="activationKey" spellcheck="false" placeholder="Paste TransCore activation key (TC1.…)"></textarea>` +
         `<div class="license-actions"><button id="activateBtn" class="primary">Activate</button><span id="licenseMessage" role="alert"></span></div></details>`;
       el.dataset.activationUi = 'ready';
@@ -304,8 +305,8 @@ async function refreshLicense() {
         }
       };
     }
-    $('#licenseSummary').textContent = validMessage;
-    $('#activationSummary').textContent = licenseState.valid ? 'Enter paid activation key' : 'Activate TransCore';
+    $('#licenseSummary').textContent = displayMessage;
+    $('#activationSummary').textContent = licenseState.valid ? 'Enter activation key' : 'Activate TransCore';
     $('#addBtn').disabled = !licenseState.valid || licenseState.over_channel_limit;
     $('#startAll').disabled = !licenseState.valid || licenseState.over_channel_limit;
   } catch (e) {}

@@ -59,6 +59,36 @@ def allocate_spts_outputs(base_url: str, count: int,
     return outputs
 
 
+def _is_protected_install_location() -> bool:
+    """Require packaged Windows copies to run from an IT-protected directory."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return True
+    executable = os.path.normcase(os.path.realpath(sys.executable))
+    roots = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+             os.environ.get("ProgramW6432")]
+    for root in filter(None, roots):
+        root = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath((executable, root)) == root:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def _default_config_path() -> Path:
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "TransCore"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "channels.yaml"
+        if not target.exists():
+            source = APP_DIR / "channels.yaml"
+            if source.is_file():
+                shutil.copy2(source, target)
+        return target
+    return APP_DIR / "channels.yaml"
+
+
 def licensed_channel_limit(licensing: LicenseManager) -> int:
     state = licensing.status()
     # The no-license development/unlicensed build has no sales entitlement cap.
@@ -404,8 +434,21 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if not _is_protected_install_location():
+        message = ("For tamper resistance, TransCore must be installed by your IT administrator "
+                   "under C:\\Program Files. Do not run it from Downloads or Desktop.")
+        if getattr(sys, "frozen", False):
+            try:
+                import tkinter.messagebox
+                tkinter.messagebox.showerror("TransCore installation required", message)
+            except Exception:
+                print(message, file=sys.stderr)
+        else:
+            print(message, file=sys.stderr)
+        return 4
+
     ap = argparse.ArgumentParser(prog="transcore", description="Live H.264 to MPEG-2 transcoder")
-    ap.add_argument("-c", "--config", default=str(APP_DIR / "channels.yaml"),
+    ap.add_argument("-c", "--config", default=str(_default_config_path()),
                     help="path to channels YAML (default: channels.yaml next to the program)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the dashboard automatically")
     ap.add_argument("--check", action="store_true", help="validate the config and exit")
@@ -474,9 +517,9 @@ def main(argv: list[str] | None = None) -> int:
                 tkinter.messagebox.showerror(
                     "TransCore could not open",
                     "TransCore could not initialize its desktop window.\n\n"
-                    "If this is the first launch, run Install-WebView2.bat and try again. "
+                    "If this is the first launch, install WebView2 using the included WebView2Setup.exe, then try again. "
                     "If the error mentions Python.Runtime.dll, close this message and "
-                    "start the app using Start-TransCore.bat to unblock the bundled runtime files.\n\n"
+                    "extract the complete TransCore folder and start TransCore.exe directly.\n\n"
                     "Technical detail: " + str(exc))
             except Exception:
                 print(f"Desktop window failed: {exc}", file=sys.stderr)

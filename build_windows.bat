@@ -20,14 +20,9 @@ if not exist ffmpeg\bin\ffmpeg.exe (
 if not exist ffmpeg\bin\ffmpeg.exe ( echo FFmpeg missing. Put ffmpeg\bin\ffmpeg.exe here and run again. & pause & exit /b 1 )
 xcopy /E /I /Y ffmpeg dist\TransCore\ffmpeg >nul
 copy /Y channels.yaml dist\TransCore\channels.yaml >nul
-copy /Y TransCore.license dist\TransCore\TransCore.license >nul
-copy /Y make_test_feed.bat dist\TransCore\ >nul
-copy /Y play_output.bat dist\TransCore\ >nul
 copy /Y README_WINDOWS_EXE.txt dist\TransCore\README.txt >nul
-copy /Y Start-TransCore.bat dist\TransCore\Start-TransCore.bat >nul
 copy /Y manual.pdf dist\TransCore\manual.pdf >nul
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile dist\TransCore\WebView2Setup.exe"
-copy /Y Install-WebView2.bat dist\TransCore\Install-WebView2.bat >nul
 echo.
-echo DONE. Give the client the folder:  dist\TransCore   (zip it).  They double-click TransCore.exe
+echo DONE. Give the client the folder:  dist\TransCore   (zip it). IT copies it to Program Files; client launches TransCore.exe.
 pause

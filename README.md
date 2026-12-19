@@ -6,11 +6,12 @@ transport streams (SPTS), one output per service.
 
 ## Windows application
 
-Download the desired Windows artifact from GitHub Actions, extract the
-complete folder, install WebView2 Runtime once if it is not installed, and
-launch `Start-TransCore.bat`. The dashboard is shown in a native desktop window.
-Python is not required on the Windows laptop. The customer package requires a
-signed license; it includes a seven-day demo and accepts customer-specific keys.
+Download the Windows artifact from GitHub Actions and have the client's IT
+administrator copy the complete folder under `C:\Program Files\TransCore`.
+Install WebView2 Runtime once if needed, then launch `TransCore.exe`. The app
+opens in a native desktop window; Python is not needed on the client PC. The
+package has no generic demo key. Issue a PC-bound demo or paid key offline and
+have the client paste it into the dashboard.
 
 ## Operator flow
 
@@ -56,13 +57,13 @@ not distribute internal development builds with license enforcement disabled.
 
 ## Demo and paid licensing
 
-The licensed Windows app includes a signed seven-day trial. The timer starts on
-first launch and is protected in the Windows profile and registry using DPAPI.
-When the trial ends, channels stop and processing is disabled, but the desktop
-window remains available so the customer can paste a paid activation key.
+The app displays a PC ID before activation. Signed demo keys contain an
+absolute expiry date, so deleting or reinstalling the app does not restart the
+demo. DPAPI-protected local state also detects ordinary clock rollback. After
+expiry, channels stop and the activation screen remains available.
 
-See [LICENSING.md](LICENSING.md) for the customer journey and the internal,
-offline steps to issue a paid activation key. Paid licenses are signed, bound
+See [LICENSING.md](LICENSING.md) for the customer journey and offline key
+issuance. Licenses are signed, bound
 to one or two PC IDs (primary and standby), and set a program limit. The default
 issuer limit is 50 programs. The private signing key is never included in the
 Windows package or GitHub Actions.

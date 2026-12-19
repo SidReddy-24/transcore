@@ -16,21 +16,20 @@ jobs:
         run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build client demo-licensed exe
+      - name: Build customer exe (activation required)
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Download FFmpeg
         shell: pwsh
         run: |
           ./download_ffmpeg.ps1 -Destination "dist/ffmpeg"
           Copy-Item -Recurse dist/ffmpeg dist/licensed/TransCore/ffmpeg
-      - name: Add helper files and license
+      - name: Add app data
         shell: pwsh
         run: |
           $licensed = "dist/licensed/TransCore"
-          Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf $licensed
-          Copy-Item Start-TransCore.bat, Install-WebView2.bat $licensed
+          Copy-Item channels.yaml, manual.pdf $licensed
           Copy-Item README_WINDOWS_EXE.txt "$licensed/README.txt"
-          Copy-Item TransCore.license $licensed
+          if (Get-ChildItem $licensed -Recurse -Filter *.bat) { throw 'Customer package must not contain batch launchers.' }
       - name: Add WebView2 installer
         shell: pwsh
         run: |
@@ -38,7 +37,10 @@ jobs:
           Copy-Item WebView2Setup.exe dist/licensed/TransCore/
       - name: Test licensed desktop package and client workflow
         shell: pwsh
-        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/licensed/TransCore"
+        run: |
+          $smoke = Join-Path $env:ProgramFiles "TransCoreSmoke"
+          Copy-Item -Recurse "dist/licensed/TransCore" $smoke
+          ./tests/windows_smoke.ps1 -AppDirectory $smoke
       - uses: actions/upload-artifact@v4
         with:
           name: TransCore-windows-licensed

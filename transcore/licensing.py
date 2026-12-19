@@ -1,4 +1,4 @@
-"""Signed offline licenses and a persistent first-run demo timer."""
+"""Signed offline licenses with a fixed, signed demo expiry."""
 from __future__ import annotations
 
 import base64
@@ -65,7 +65,7 @@ def machine_fingerprint() -> str:
 
 
 class LicenseManager:
-    """Verify the signed license and persist its demo activation time.
+    """Verify signed, PC-bound licenses and persist rollback-detection state.
 
     DPAPI protects the local activation record on Windows. A user-profile file
     and a registry copy survive app restarts and package replacement. This is
@@ -113,28 +113,33 @@ class LicenseManager:
         kind = payload.get("type")
         if kind == "demo":
             demo_machine_ids = payload.get("machine_ids")
-            if demo_machine_ids and self.machine_id not in {str(value).upper() for value in demo_machine_ids}:
+            if not isinstance(demo_machine_ids, list) or not 1 <= len(demo_machine_ids) <= 2:
+                raise LicenseError("the demo license is not bound to one or two PCs")
+            if self.machine_id not in {str(value).upper() for value in demo_machine_ids}:
                 return self._result(False, "demo", license_id, None, 0,
                                     "This demo license was issued for a different PC or server pair.")
-            signed_duration = int(payload.get("duration_seconds", 0))
-            if not 0 < signed_duration <= 30 * 24 * 60 * 60:
-                raise LicenseError("the demo duration in the license is invalid")
-            duration = signed_duration
+            signed_expiry = payload.get("expires_at")
+            if signed_expiry is None:
+                raise LicenseError("demo key has no signed, fixed expiry; request a replacement key")
+            expires_at = int(signed_expiry)
+            issued_at = int(payload.get("issued_at", 0))
+            if not issued_at or expires_at <= issued_at:
+                raise LicenseError("the demo license expiry is invalid")
+            if expires_at - issued_at > 30 * 24 * 60 * 60:
+                raise LicenseError("demo licenses cannot exceed 30 days")
             state = self._read_state()
             now = int(self.clock())
             if state is None:
                 state = {"license_id": license_id, "machine_id": self.machine_id,
-                         "started_at": now, "last_seen_at": now}
+                         "last_seen_at": now}
                 self._write_state(state)
             if state.get("license_id") != license_id or state.get("machine_id") != self.machine_id:
                 raise LicenseError("the saved demo activation does not match this license or PC")
-            started_at = int(state["started_at"])
             last_seen = int(state["last_seen_at"])
             if now < last_seen - 60:
-                return self._result(False, "demo", license_id, started_at + duration, 0,
+                return self._result(False, "demo", license_id, expires_at, 0,
                                     "The PC clock moved backwards after demo activation.")
             effective_now = max(now, last_seen)
-            expires_at = started_at + duration
             remaining = max(0, expires_at - effective_now)
             if effective_now >= expires_at:
                 return self._result(False, "demo", license_id, expires_at, 0,
@@ -144,7 +149,7 @@ class LicenseManager:
                 self._write_state(state)
             result = self._result(True, "demo", license_id, expires_at, remaining, "")
             result["max_channels"] = self._max_channels(payload)
-            result["trial_duration_seconds"] = duration
+            result["trial_duration_seconds"] = expires_at - issued_at
             return result
 
         if kind == "paid":
@@ -210,6 +215,9 @@ class LicenseManager:
             raise LicenseError("This activation key was issued for a different PC or server pair.")
         self._max_channels(payload)
         if kind == "demo":
+            demo_machine_ids = payload.get("machine_ids")
+            if not isinstance(demo_machine_ids, list) or not demo_machine_ids:
+                raise LicenseError("demo activation keys must be bound to the customer's PC ID")
             existing_state = self._read_state()
             if existing_state:
                 if existing_state.get("machine_id") != self.machine_id:
@@ -268,7 +276,6 @@ class LicenseManager:
             if (other.get("license_id") != state.get("license_id")
                     or other.get("machine_id") != state.get("machine_id")):
                 raise LicenseError("saved demo activation records do not match")
-            state["started_at"] = min(int(state["started_at"]), int(other["started_at"]))
             state["last_seen_at"] = max(int(state["last_seen_at"]), int(other["last_seen_at"]))
         return state
 

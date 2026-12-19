@@ -1,15 +1,17 @@
 TransCore Windows desktop app
 ============================
 
-1. Extract the complete TransCore folder. If Windows offers an "Unblock" option
+1. Ask IT to copy the complete TransCore folder under `C:\Program Files\TransCore`.
+   Running from Downloads/Desktop is blocked because those folders are writable
+   by standard users. If Windows offers an "Unblock" option
    in the downloaded ZIP's Properties, select it before extracting.
-2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run
-   Install-WebView2.bat once. Internet access is required for installation.
-3. Double-click Start-TransCore.bat to launch the app. Keep the command window open
-   while TransCore is running; it will display the exit code if the app closes.
-   The launcher clears Windows' download block from bundled runtime files. The
-   included demo license starts its 7-day timer on first launch and is tied to
-   this Windows installation. The remaining demo time and PC ID appear in the app.
+2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run the
+   included `WebView2Setup.exe` installer. Internet access is required to download
+   the runtime. TransCore itself launches directly from `TransCore.exe`.
+3. Double-click `TransCore.exe`. Before activation, the dashboard displays the
+   PC ID. Send that ID to TransCore to receive a signed demo or paid activation key.
+   Paste the key under **Activate TransCore**. Demo expiry is fixed in the signed
+   key at issuance; reinstalling the app will not restart the demo.
    The dashboard opens as a native desktop window, not in an external browser.
    Startup errors are logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
    Keep the app open while channels run.
@@ -43,10 +45,10 @@ missing source audio. Verify the incoming stream and multicast network path.
 
 Demo and paid licensing
 -----------------------
-The demo works for 7 days from first launch. TransCore stores its activation
-record in the Windows user profile and registry, protected with Windows DPAPI,
-so restarting the app does not restart the trial. The computer clock must not
-be moved backwards. After expiry, encoding controls are disabled and running
+Demo duration is set by the issuer when creating a PC-bound key. TransCore
+verifies the signature, PC ID, and fixed expiry locally; no Internet connection
+is needed. Deleting or reinstalling the application folder does not restart
+the signed expiry. After expiry, encoding controls are disabled and running
 channels are stopped; the app stays open so you can activate a purchase. Ask the
 vendor for a signed activation key, paste it in the **Activate TransCore**
 section of the dashboard, and click **Activate**. No restart or license-file

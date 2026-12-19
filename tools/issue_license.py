@@ -30,6 +30,7 @@ def main() -> int:
     demo.add_argument('--customer', required=True, help='customer or organization name for your records')
     demo.add_argument('--email', default='', help='optional customer contact email for your records')
     demo.add_argument('--days', type=int, default=7, help='trial duration, 1 to 30 days (default: 7)')
+    demo.add_argument('--expires-on', help='optional fixed expiry date in YYYY-MM-DD (overrides --days)')
     demo.add_argument('--machine-id', action='append', required=True,
                       help='PC ID; pass twice for primary and standby')
     demo.add_argument('--output', type=Path, default=Path('TransCore.license'))
@@ -56,7 +57,7 @@ def main() -> int:
             return 0
         for row in rows:
             print(f"{row['issued_at_utc']} | {row['license_id']} | {row['customer']} | "
-                  f"{row['type']} {row['term']} | expires {row['expires_on'] or 'duration-based / no fixed date'} | "
+                  f"{row['type']} {row['term']} | expires {row['expires_on'] or 'perpetual'} | "
                   f"{row['machine_ids']} | max {row['max_channels']} | {row['output_file']}")
         return 0
     if args.command == 'keygen':
@@ -84,11 +85,13 @@ def main() -> int:
     if not isinstance(key, Ed25519PrivateKey):
         parser.error('private signing key must be Ed25519')
     license_id = f'TC-{args.command.upper()}-{uuid.uuid4().hex[:12].upper()}'
-    payload = {'product': PRODUCT, 'license_id': license_id, 'type': args.command}
+    issued_at = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    payload = {'product': PRODUCT, 'license_id': license_id, 'type': args.command,
+               'issued_at': issued_at}
+    expires_at = None
     if args.command == 'demo':
         if not 1 <= args.days <= 30:
             parser.error('--days must be between 1 and 30')
-        payload['duration_seconds'] = args.days * 24 * 60 * 60
         payload['max_channels'] = 50
         machine_ids = [value.strip().upper() for value in args.machine_id]
         if not 1 <= len(machine_ids) <= 2:
@@ -99,6 +102,18 @@ def main() -> int:
                for value in machine_ids):
             parser.error('each --machine-id must be the 32-character ID shown in TransCore')
         payload['machine_ids'] = machine_ids
+        if args.expires_on:
+            try:
+                expires_at = int((dt.datetime.strptime(args.expires_on, '%Y-%m-%d')
+                                  .replace(tzinfo=dt.timezone.utc) + dt.timedelta(days=1)
+                                  - dt.timedelta(seconds=1)).timestamp())
+            except ValueError:
+                parser.error('--expires-on must use YYYY-MM-DD')
+        else:
+            expires_at = issued_at + args.days * 24 * 60 * 60
+        if not issued_at < expires_at <= issued_at + 30 * 24 * 60 * 60:
+            parser.error('demo expiry must be in the future and no more than 30 days away')
+        payload['expires_at'] = expires_at
     else:
         machine_ids = [value.strip().upper() for value in args.machine_id]
         if not 1 <= len(machine_ids) <= 2:
@@ -135,9 +150,10 @@ def main() -> int:
         writer = csv.DictWriter(target, fieldnames=fields)
         if needs_header:
             writer.writeheader()
-        expires_on = args.expires_on if args.command == 'paid' else ''
-        term = f"{args.days} days from activation" if args.command == 'demo' else (
-            f"through {args.expires_on}" if args.expires_on else 'perpetual')
+        expires_on = (dt.datetime.fromtimestamp(expires_at, dt.timezone.utc).date().isoformat()
+                      if expires_at is not None else '')
+        term = (f"{args.days} days from issue" if args.command == 'demo' and not args.expires_on else
+                f"through {expires_on}" if expires_on else 'perpetual')
         writer.writerow({
             'issued_at_utc': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
             'license_id': license_id,
