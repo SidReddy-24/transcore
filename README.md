@@ -55,6 +55,11 @@ Actions. The `TransCore-windows-licensed` artifact contains the executable,
 FFmpeg, ffprobe, configuration, manual, and WebView2 runtime bootstrapper. Do
 not distribute internal development builds with license enforcement disabled.
 
+For internal testing, the separate `Build Windows development exe (unlicensed)`
+workflow publishes `TransCore-windows-dev-unlicensed`. It skips activation and
+is not for client delivery. The development build can run from an extracted
+folder; the licensed customer build requires installation under Program Files.
+
 ## Demo and paid licensing
 
 The app displays a PC ID before activation. Signed demo keys contain an

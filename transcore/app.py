@@ -63,6 +63,8 @@ def _is_protected_install_location() -> bool:
     """Require packaged Windows copies to run from an IT-protected directory."""
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return True
+    if not bool(getattr(sys, "TRANSCORE_LICENSE_REQUIRED", True)):
+        return True
     executable = os.path.normcase(os.path.realpath(sys.executable))
     roots = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
              os.environ.get("ProgramW6432")]

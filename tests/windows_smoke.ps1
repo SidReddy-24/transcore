@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)]
-  [string]$AppDirectory
+  [string]$AppDirectory,
+  [switch]$DevelopmentBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,7 +55,11 @@ try {
   Assert ($batchFiles.Count -eq 0) 'Customer package must not contain batch files.'
 
   $check = Start-Process -FilePath $exe -ArgumentList '--check' -WorkingDirectory $AppDirectory -PassThru -Wait
-  Assert ($check.ExitCode -eq 3) "An unactivated customer package should fail the license check with exit 3; got $($check.ExitCode)."
+  if ($DevelopmentBuild) {
+    Assert ($check.ExitCode -eq 0) "The development build should pass --check without activation; got $($check.ExitCode)."
+  } else {
+    Assert ($check.ExitCode -eq 3) "An unactivated customer package should fail the license check with exit 3; got $($check.ExitCode)."
+  }
   & $ffmpeg -hide_banner -version
   Assert ($LASTEXITCODE -eq 0) 'Bundled FFmpeg did not start.'
   & $ffprobe -hide_banner -version
@@ -80,11 +85,17 @@ channels: []
   Assert $windowFound 'The packaged executable did not create its native desktop window.'
   $baseUrl = 'http://127.0.0.1:18081'
   $status = Invoke-RestMethod "$baseUrl/api/license" -TimeoutSec 5
-  Assert (-not $status.valid) 'The customer package should wait for a customer-specific activation key.'
-  Assert ($status.machine_id.Length -eq 32) 'TransCore did not expose the PC ID needed to issue a key.'
+  if ($DevelopmentBuild) {
+    Assert ($status.valid -and $status.type -eq 'development') 'The development build should report its unlicensed development state.'
+  } else {
+    Assert (-not $status.valid) 'The customer package should wait for a customer-specific activation key.'
+    Assert ($status.machine_id.Length -eq 32) 'TransCore did not expose the PC ID needed to issue a key.'
+  }
   $dashboard = Invoke-WebRequest "$baseUrl/" -TimeoutSec 5
-  Assert ($dashboard.Content.Contains('Activate TransCore') -and $dashboard.Content.Contains('PC ID')) 'The locked dashboard must show activation instructions and the PC ID.'
-  Write-Host 'PASS: packaged EXE, protected install path, native window, FFmpeg, locked activation screen, PC ID, and no batch files.'
+  if (-not $DevelopmentBuild) {
+    Assert ($dashboard.Content.Contains('Activate TransCore') -and $dashboard.Content.Contains('PC ID')) 'The locked dashboard must show activation instructions and the PC ID.'
+  }
+  Write-Host 'PASS: packaged EXE, native window, FFmpeg, expected license mode, and no batch files.'
 }
 finally {
   if ($uiProcess -and -not $uiProcess.HasExited) { Stop-Process -Id $uiProcess.Id -Force -ErrorAction SilentlyContinue }

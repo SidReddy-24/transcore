@@ -1,0 +1,44 @@
+# Internal-only build. This artifact has licensing disabled; never ship it to clients.
+name: Build Windows development exe (unlicensed)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build-dev:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install packages
+        run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build unlicensed development exe
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/dev --workpath build/dev --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
+      - name: Download FFmpeg
+        shell: pwsh
+        run: |
+          ./download_ffmpeg.ps1 -Destination "dist/ffmpeg"
+          Copy-Item -Recurse dist/ffmpeg dist/dev/TransCore/ffmpeg
+      - name: Add development files
+        shell: pwsh
+        run: |
+          $app = "dist/dev/TransCore"
+          Copy-Item channels.yaml, manual.pdf $app
+          Copy-Item README_WINDOWS_UNLICENSED.txt "$app/README.txt"
+          if (Get-ChildItem $app -Recurse -Filter *.bat) { throw 'Development package must not contain batch launchers.' }
+      - name: Add WebView2 installer
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile WebView2Setup.exe
+          Copy-Item WebView2Setup.exe dist/dev/TransCore/
+      - name: Test development desktop package
+        shell: pwsh
+        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/dev/TransCore" -DevelopmentBuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TransCore-windows-dev-unlicensed
+          path: dist/dev/TransCore

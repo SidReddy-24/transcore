@@ -1,20 +1,17 @@
-TransCore unlicensed customer build
-===================================
+TransCore internal development build — NOT FOR CLIENTS
+=====================================================
 
-This customer build runs without a demo or paid license check and has no expiry.
-It will continue to run without a license. When the customer purchases, provide
-the separate licensed TransCore package and a paid license file issued for that
-PC. Copying a license file beside this unlicensed executable does not enable
-license enforcement; use the licensed package for paid deployments.
+This internal build has licensing disabled. It is for development and testing
+only. It has no expiry or activation screen and must never be given to a client.
 
-Extract the complete folder and double-click Start-TransCore.bat. Keep the
-launcher window open while the app runs. If Windows reports
-a Python.Runtime.dll or Python.NET startup error, use Start-TransCore.bat.
-If the laptop does not have Microsoft Edge WebView2 Runtime, run
-Install-WebView2.bat once.
+Extract the complete folder and launch `TransCore.exe`. No Python installation
+is needed. If Microsoft Edge WebView2 Runtime is missing, run the included
+`WebView2Setup.exe` installer once.
 
 Select input and output network interfaces independently in the Add input
 window. Enter the output multicast IP and starting UDP port; TransCore assigns
 one distinct port per selected service and displays each SPTS output URL. This
 build includes FFmpeg, ffprobe and the application manual. Startup errors are
 logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
+
+Use the separate `TransCore-windows-licensed` artifact for customer delivery.
