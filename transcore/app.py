@@ -59,6 +59,12 @@ def allocate_spts_outputs(base_url: str, count: int,
     return outputs
 
 
+def licensed_channel_limit(licensing: LicenseManager) -> int:
+    state = licensing.status()
+    # The no-license development/unlicensed build has no sales entitlement cap.
+    return int(state.get("max_channels", 2000))
+
+
 def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     cfg = load_config(config_path)
     sup = Supervisor(cfg)
@@ -75,6 +81,8 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     def enforce_license():
         if not licensing.strict or request.method in ("GET", "HEAD", "OPTIONS"):
             return None
+        if request.path == "/api/license/activate":
+            return None
         # Preserve stop controls after expiry so operators can always take channels off air.
         if request.path.endswith("/stop") or request.path == "/api/all/stop":
             return None
@@ -82,11 +90,46 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         if not state["valid"]:
             return jsonify({"error": state.get("message") or "A valid TransCore license is required.",
                             "license": state}), 403
+        configured = len(sup.workers)
+        limit = int(state.get("max_channels", 2000))
+        if configured > limit and request.method != "GET":
+            if not (request.method == "DELETE" and request.path.startswith("/api/channels/")):
+                if not (request.path.endswith("/stop") or request.path == "/api/all/stop"):
+                    return jsonify({"error": f"The configuration has {configured} programs, but this license allows {limit}. "
+                                              "Delete programs until the total is within the licensed limit."}), 403
         return None
 
     @app.get("/api/license")
     def license_status():
-        return jsonify(licensing.status())
+        state = licensing.status()
+        state["configured_channels"] = len(sup.workers)
+        state["over_channel_limit"] = bool(
+            state.get("valid") and len(sup.workers) > int(state.get("max_channels", 2000)))
+        return jsonify(state)
+
+    @app.post("/api/license/activate")
+    def activate_license():
+        guard()
+        data = request.get_json(silent=True) or {}
+        license_text = str(data.get("activation_key", "")).strip()
+        if not license_text:
+            return jsonify({"error": "Paste the TransCore activation key first."}), 400
+        was_valid = licensing.status().get("valid", False)
+        try:
+            state = licensing.activate(license_text)
+        except (ValueError, OSError) as exc:
+            return jsonify({"error": str(exc)}), 400
+        if not state.get("valid"):
+            return jsonify({"error": state.get("message") or "This license is not valid for this PC.",
+                            "license": state}), 400
+        if not was_valid:
+            ha.decide_initial()
+            if ha.role == "off":
+                ha.mode = "active"
+            if ha.mode == "active":
+                sup.start_autostart()
+            ha.start()
+        return jsonify(state)
 
     def guard() -> None:
         """If TRANSCORE_TOKEN is set, every control call must send it."""
@@ -135,6 +178,9 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
     @app.post("/api/channels")
     def add_channel():
         guard()
+        limit = licensed_channel_limit(licensing)
+        if len(sup.workers) >= limit:
+            return jsonify({"error": f"This license allows up to {limit} configured programs."}), 403
         d = request.get_json(silent=True) or {}
         n = 1
         while f"ch{n:03d}" in sup.workers:
@@ -225,6 +271,10 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
         if not source or not output or not raw_programs:
             return jsonify({"error": "Input, output, and at least one selected program are required."}), 400
         selected_programs = sorted(raw_programs, key=lambda item: int(item.get("program_id", 0)))
+        limit = licensed_channel_limit(licensing)
+        if len(sup.workers) + len(selected_programs) > limit:
+            return jsonify({"error": f"This license allows up to {limit} configured programs; "
+                                      f"{len(sup.workers)} are already configured."}), 403
         occupied_outputs = set()
         for current in sup.cfg.channels:
             try:
@@ -277,6 +327,15 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
             sup.remove_channel(cid)
         except ConfigError as exc:
             return jsonify({"error": str(exc)}), 404
+        state = licensing.status()
+        if (state.get("valid") and len(sup.workers) <= int(state.get("max_channels", 2000))
+                and "channel limit" in ha.reason):
+            ha.decide_initial()
+            if ha.role == "off":
+                ha.mode = "active"
+            if ha.mode == "active":
+                sup.start_autostart()
+            ha.start()
         return jsonify({"ok": True})
 
     @app.put("/api/channels/<cid>")
@@ -359,16 +418,22 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     licensing = app.extensions["transcore_license"]
     license_state = licensing.status()
-    if not license_state["valid"]:
-        print(f"TransCore license error: {license_state.get('message', 'invalid license')}", file=sys.stderr)
-        return 3
     if args.check:
+        if not license_state["valid"]:
+            print(f"TransCore license error: {license_state.get('message', 'invalid license')}", file=sys.stderr)
+            return 3
         print(f"OK: {len(sup.workers)} channels; {license_state['type']} license valid")
         return 0
 
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     atexit.register(sup.stop_all)
-    ha.decide_initial()
+    within_channel_limit = (len(sup.workers) <= int(license_state.get("max_channels", 2000)))
+    if license_state["valid"] and within_channel_limit:
+        ha.decide_initial()
+    else:
+        reason = ("license activation required" if not license_state["valid"]
+                  else "configured programs exceed the license channel limit")
+        ha.go_standby(reason)
     if licensing.strict:
         import threading
         import time
@@ -378,15 +443,15 @@ def main(argv: list[str] | None = None) -> int:
                 if not licensing.status()["valid"]:
                     sup.stop_all()
                     ha.stop()
-                    return
         threading.Thread(target=monitor_license, name="transcore-license-monitor", daemon=True).start()
     try:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     except (ValueError, OSError):
         pass
-    if ha.mode == "active":
+    if license_state["valid"] and within_channel_limit and ha.mode == "active":
         sup.start_autostart()
-    ha.start()
+    if license_state["valid"] and within_channel_limit:
+        ha.start()
     print(f"TransCore running: {len(sup.workers)} programs, {len(sup.groups)} SPTS output(s)")
     if getattr(sys, "frozen", False) and not args.no_browser:
         server = None

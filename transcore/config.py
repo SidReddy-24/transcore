@@ -28,7 +28,7 @@ DEFAULT_PROFILE = {
     "rate_mode": "cbr",         # cbr | vbr
     "vbr_min_kbps": None,       # VBR floor; default SD 1500, HD 0.6 x video_kbps
     "vbr_max_kbps": None,       # VBR ceiling; default SD 4000, HD 1.4 x video_kbps
-    "audio_codec": "mp2",       # mp2 | ac3 | copy
+    "audio_codec": "mp2",       # output is normalized to MP2 for MPEG-2 SPTS
     "audio_kbps": 192,
     "audio_rate": 48000,
     "gop": 12,
@@ -155,6 +155,10 @@ def parse_channel(ch: dict[str, Any], index: int, profiles: dict[str, Any],
                 f"channel '{cid}': SD VBR range must stay within {SD_MIN_KBPS}-{SD_MAX_KBPS}")
     if base["audio_codec"] not in ("mp2", "ac3", "copy"):
         raise ConfigError(f"channel '{cid}': audio_codec must be mp2, ac3 or copy")
+    # TransCore emits MPEG-2 SPTS with normalized MP2 audio. Legacy `copy` and
+    # AC-3 settings are migrated so non-MP2 source audio is never passed through.
+    base["audio_codec"] = "mp2"
+    base["audio_rate"] = 48000
 
     sid = int(ch.get("service_id", 1000 + index))
     if not 1 <= sid <= 65535:

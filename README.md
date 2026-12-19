@@ -9,9 +9,8 @@ transport streams (SPTS), one output per service.
 Download the desired Windows artifact from GitHub Actions, extract the
 complete folder, install WebView2 Runtime once if it is not installed, and
 launch `Start-TransCore.bat`. The dashboard is shown in a native desktop window.
-Python is not required on the Windows laptop. The unlicensed package has no
-expiry; use the licensed demo package for a 7-day trial or paid activation.
-See the README in the package you choose.
+Python is not required on the Windows laptop. The customer package requires a
+signed license; it includes a seven-day demo and accepts customer-specific keys.
 
 ## Operator flow
 
@@ -24,6 +23,8 @@ See the README in the package you choose.
 5. Edit or stop programs from their rows on the dashboard.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system diagram and flow.
+See [PRODUCTION_HARDWARE.md](PRODUCTION_HARDWARE.md) for the current hardware
+baseline and what must pass before claiming a channel capacity.
 
 ## Local development
 
@@ -48,16 +49,20 @@ that channel capacity without a hardware benchmark.
 
 ## GitHub build
 
-Pushing to `main` builds two Windows folders in GitHub Actions. The
-`TransCore-windows-unlicensed` artifact runs without license enforcement or an
-expiry; adding a paid license file cannot enable checks in this build. For a
-paid deployment, use the separate `TransCore-windows-licensed-demo` artifact,
-which enforces the 7-day demo and paid-license verification. Both
-contain the executable, FFmpeg, ffprobe, configuration, manual, and WebView2
-runtime bootstrapper.
+Pushing to `main` builds the license-enforced customer package in GitHub
+Actions. The `TransCore-windows-licensed` artifact contains the executable,
+FFmpeg, ffprobe, configuration, manual, and WebView2 runtime bootstrapper. Do
+not distribute internal development builds with license enforcement disabled.
 
 ## Demo and paid licensing
 
-The packaged Windows app includes a signed demo license with a 7-day trial. Its clock starts on the first app launch and persists across restarts in the Windows profile and registry using DPAPI. Expiry disables encoding actions and stops channels; the app files are not deleted. The dashboard displays remaining time and the PC ID. After purchase, replace `TransCore.license` beside `TransCore.exe` with the machine-bound paid license and restart the app.
+The licensed Windows app includes a signed seven-day trial. The timer starts on
+first launch and is protected in the Windows profile and registry using DPAPI.
+When the trial ends, channels stop and processing is disabled, but the desktop
+window remains available so the customer can paste a paid activation key.
 
-Paid license signing is an issuer-only operation. Keep `.private/TransCore-license-private.pem` offline and out of GitHub releases. Install project requirements on the issuer computer, then run `python tools/issue_license.py paid --machine-id <PC-ID> --output TransCore.license`. Add `--expires-on YYYY-MM-DD` for a dated license. The customer shares only the PC ID visible in TransCore and receives the generated license file. The public verification key is bundled in the app; the private signing key is never packaged.
+See [LICENSING.md](LICENSING.md) for the customer journey and the internal,
+offline steps to issue a paid activation key. Paid licenses are signed, bound
+to one or two PC IDs (primary and standby), and set a program limit. The default
+issuer limit is 50 programs. The private signing key is never included in the
+Windows package or GitHub Actions.

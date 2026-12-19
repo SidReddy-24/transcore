@@ -50,8 +50,10 @@ def _udp_options(url: str, options: dict[str, str]) -> str:
 
 
 def _prepare_input(url: str, local_address: str = "") -> str:
-    """Join UDP multicast on the selected interface and set safe receive buffers."""
-    options = {"fifo_size": "5000000", "overrun_nonfatal": "1", "reuse": "1"}
+    """Join multicast with a bounded queue (fifo_size is 188-byte TS packets)."""
+    # A 5,000,000-packet FIFO is about 0.88 GiB for every FFmpeg process/channel.
+    # Keep a little above FFmpeg's 28,672-packet default to absorb short bursts.
+    options = {"fifo_size": "32768", "overrun_nonfatal": "1", "reuse": "1"}
     if local_address:
         options["localaddr"] = local_address
     return _udp_options(url, options)
@@ -96,7 +98,7 @@ def build_spts_command(ch: Channel, ffmpeg: str = "ffmpeg") -> list[str]:
 
     cmd = [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats",
-        "-progress", "pipe:1", "-fflags", "+genpts+discardcorrupt",
+        "-progress", "pipe:1", "-fflags", "+genpts", "-err_detect", "ignore_err",
         "-i", _prepare_input(ch.input, ch.input_local_address),
     ]
     # Select audio and video from this input program only, preventing an
@@ -137,13 +139,13 @@ def build_spts_command(ch: Channel, ffmpeg: str = "ffmpeg") -> list[str]:
     if ch.audio_stream_index is not None:
         ascope = "a:0"
         ap = p["audio_kbps"] * 1000
-        if p["audio_codec"] == "copy":
-            cmd += [f"-c:{ascope}", "copy"]
-        else:
-            cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
-                    f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
-                    # Let audio follow source timestamps as video is filtered.
-                    f"-filter:{ascope}", "aresample=async=1000"]
+        # Always normalize service audio for MPEG-2 transport output. MP2 at
+        # 48 kHz stereo is broadly supported by set-top boxes, including when
+        # the source audio is AAC, AC-3, or multichannel.
+        cmd += [f"-c:{ascope}", p["audio_codec"], f"-b:{ascope}", str(ap),
+                f"-ar:{ascope}", str(p["audio_rate"]), f"-ac:{ascope}", "2",
+                # Fill/trim small PTS gaps and keep audio aligned with output PTS.
+                f"-filter:{ascope}", "aresample=async=1000:first_pts=0"]
 
     title = re.sub(r"[:=\r\n]+", " ", ch.name).strip() or f"Program {ch.service_id}"
     program = f"title={title}:program_num={ch.service_id}:st=0"

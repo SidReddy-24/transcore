@@ -1,4 +1,4 @@
-# Builds separate no-license customer and license-enforced Windows packages.
+# Builds the license-enforced Windows customer package.
 name: Build Windows exe
 on:
   workflow_dispatch:
@@ -16,42 +16,30 @@ jobs:
         run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build customer unlicensed exe
-        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/unlicensed --workpath build/unlicensed --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Build client demo-licensed exe
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
-      - name: Download FFmpeg for both packages
+      - name: Download FFmpeg
         shell: pwsh
         run: |
           ./download_ffmpeg.ps1 -Destination "dist/ffmpeg"
-          Copy-Item -Recurse dist/ffmpeg dist/unlicensed/TransCore/ffmpeg
           Copy-Item -Recurse dist/ffmpeg dist/licensed/TransCore/ffmpeg
       - name: Add helper files and license
         shell: pwsh
         run: |
-          $unlicensed = "dist/unlicensed/TransCore"
           $licensed = "dist/licensed/TransCore"
-          foreach ($target in @($unlicensed, $licensed)) {
-            Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf $target
-            Copy-Item Start-TransCore.bat, Install-WebView2.bat $target
-          }
-          Copy-Item README_WINDOWS_UNLICENSED.txt "$unlicensed/README.txt"
+          Copy-Item channels.yaml, make_test_feed.bat, play_output.bat, manual.pdf $licensed
+          Copy-Item Start-TransCore.bat, Install-WebView2.bat $licensed
           Copy-Item README_WINDOWS_EXE.txt "$licensed/README.txt"
           Copy-Item TransCore.license $licensed
       - name: Add WebView2 installer
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile WebView2Setup.exe
-          Copy-Item WebView2Setup.exe dist/unlicensed/TransCore/
           Copy-Item WebView2Setup.exe dist/licensed/TransCore/
-      - name: Test both packaged builds and client application
+      - name: Test licensed desktop package and client workflow
         shell: pwsh
-        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/licensed/TransCore" -UnlicensedAppDirectory "dist/unlicensed/TransCore"
+        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/licensed/TransCore"
       - uses: actions/upload-artifact@v4
         with:
-          name: TransCore-windows-unlicensed
-          path: dist/unlicensed/TransCore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TransCore-windows-licensed-demo
+          name: TransCore-windows-licensed
           path: dist/licensed/TransCore

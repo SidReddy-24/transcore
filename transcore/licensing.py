@@ -30,6 +30,24 @@ def canonical_json(value: dict[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
+def activation_code(payload_bytes: bytes, signature: bytes) -> str:
+    enc = lambda value: base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+    return f"TC1.{enc(payload_bytes)}.{enc(signature)}"
+
+
+def decode_license(text: str) -> tuple[bytes, bytes]:
+    text = text.strip()
+    if text.startswith("TC1."):
+        parts = text.split(".")
+        if len(parts) != 3:
+            raise ValueError("Invalid activation key format")
+        dec = lambda value: base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        return dec(parts[1]), dec(parts[2])
+    envelope = json.loads(text)
+    return (base64.b64decode(envelope["payload"], validate=True),
+            base64.b64decode(envelope["signature"], validate=True))
+
+
 def machine_fingerprint() -> str:
     """Return a stable machine identifier for paid-license binding."""
     machine_value = ""
@@ -60,7 +78,6 @@ class LicenseManager:
                  clock: Callable[[], float] = time.time,
                  protector: tuple[Callable[[bytes], bytes], Callable[[bytes], bytes]] | None = None):
         self.app_dir = Path(app_dir)
-        self.license_path = self.app_dir / "TransCore.license"
         self.public_key_path = Path(__file__).with_name("license_public_key.pem")
         self.strict = strict
         self.machine_id = machine_id or machine_fingerprint()
@@ -68,6 +85,8 @@ class LicenseManager:
         base = Path(state_dir) if state_dir else Path(
             os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / PRODUCT
         self.state_path = base / "license-state.dat"
+        self.license_path = base / "TransCore.license"
+        self.bundled_license_path = self.app_dir / "TransCore.license"
         if protector:
             self._protect, self._unprotect = protector
         elif os.name == "nt":
@@ -93,13 +112,14 @@ class LicenseManager:
         license_id = str(payload.get("license_id", ""))
         kind = payload.get("type")
         if kind == "demo":
+            demo_machine_ids = payload.get("machine_ids")
+            if demo_machine_ids and self.machine_id not in {str(value).upper() for value in demo_machine_ids}:
+                return self._result(False, "demo", license_id, None, 0,
+                                    "This demo license was issued for a different PC or server pair.")
             signed_duration = int(payload.get("duration_seconds", 0))
-            if not 0 < signed_duration <= 7 * 24 * 60 * 60:
+            if not 0 < signed_duration <= 30 * 24 * 60 * 60:
                 raise LicenseError("the demo duration in the license is invalid")
-            # The signed demo license grants demo access; this build sets the
-            # trial term so the signed package can receive a term update
-            # without changing the signing key.
-            duration = DEMO_DURATION_SECONDS
+            duration = signed_duration
             state = self._read_state()
             now = int(self.clock())
             if state is None:
@@ -118,23 +138,35 @@ class LicenseManager:
             remaining = max(0, expires_at - effective_now)
             if effective_now >= expires_at:
                 return self._result(False, "demo", license_id, expires_at, 0,
-                                    "The 7-day demo period has expired.")
+                                    "The demo period has expired.")
             if effective_now - last_seen >= 15:
                 state["last_seen_at"] = effective_now
                 self._write_state(state)
-            return self._result(True, "demo", license_id, expires_at, remaining, "")
+            result = self._result(True, "demo", license_id, expires_at, remaining, "")
+            result["max_channels"] = self._max_channels(payload)
+            result["trial_duration_seconds"] = duration
+            return result
 
         if kind == "paid":
-            if str(payload.get("machine_id", "")).upper() != self.machine_id:
+            machine_ids = payload.get("machine_ids")
+            if machine_ids is None:
+                machine_ids = [payload.get("machine_id", "")]
+            if self.machine_id not in {str(value).upper() for value in machine_ids}:
                 return self._result(False, "paid", license_id, None, 0,
                                     "This paid license was issued for a different PC.")
             expires_at = payload.get("expires_at")
             if expires_at is None:
-                return self._result(True, "paid", license_id, None, None, "")
+                result = self._result(True, "paid", license_id, None, None, "")
+                result["max_channels"] = self._max_channels(payload)
+                result["node_count"] = len(machine_ids)
+                return result
             expires_at = int(expires_at)
             remaining = max(0, expires_at - int(self.clock()))
-            return self._result(remaining > 0, "paid", license_id, expires_at, remaining,
-                                "The paid license has expired." if remaining <= 0 else "")
+            result = self._result(remaining > 0, "paid", license_id, expires_at, remaining,
+                                  "The paid license has expired." if remaining <= 0 else "")
+            result["max_channels"] = self._max_channels(payload)
+            result["node_count"] = len(machine_ids)
+            return result
         raise LicenseError("unsupported license type")
 
     def _result(self, valid: bool, kind: str, license_id: str,
@@ -143,11 +175,63 @@ class LicenseManager:
                 "machine_id": self.machine_id, "expires_at": expires_at,
                 "remaining_seconds": remaining, "message": message}
 
+    @staticmethod
+    def _max_channels(payload: dict[str, Any]) -> int:
+        try:
+            limit = int(payload.get("max_channels", 50))
+        except (TypeError, ValueError) as exc:
+            raise LicenseError("the channel limit in this license is invalid") from exc
+        if not 1 <= limit <= 2000:
+            raise LicenseError("the channel limit in this license is outside the supported range")
+        return limit
+
+    def activate(self, license_text: str) -> dict[str, Any]:
+        """Validate and save a pasted signed license without replacing app files."""
+        try:
+            payload_bytes, signature = decode_license(license_text)
+            public_key = serialization.load_pem_public_key(self.public_key_path.read_bytes())
+            if not isinstance(public_key, Ed25519PublicKey):
+                raise LicenseError("the installed verification key is not Ed25519")
+            public_key.verify(signature, payload_bytes)
+            payload = json.loads(payload_bytes.decode("ascii"))
+        except (InvalidSignature, OSError, KeyError, TypeError, ValueError,
+                json.JSONDecodeError) as exc:
+            raise LicenseError("This activation key is invalid or was not issued by TransCore.") from exc
+        kind = payload.get("type")
+        if payload.get("product") != PRODUCT or kind not in ("paid", "demo") or not payload.get("license_id"):
+            raise LicenseError("This is not a valid TransCore activation key.")
+        ids = payload.get("machine_ids")
+        if ids is None and payload.get("machine_id"):
+            ids = [payload["machine_id"]]
+        ids = ids or []
+        if kind == "paid" and not ids:
+            raise LicenseError("paid activation key has no PC binding")
+        if ids and self.machine_id not in {str(value).upper() for value in ids}:
+            raise LicenseError("This activation key was issued for a different PC or server pair.")
+        self._max_channels(payload)
+        if kind == "demo":
+            existing_state = self._read_state()
+            if existing_state:
+                if existing_state.get("machine_id") != self.machine_id:
+                    raise LicenseError("the saved demo activation does not match this PC")
+                if existing_state.get("license_id") != str(payload["license_id"]):
+                    now = int(self.clock())
+                    existing_state = {"license_id": str(payload["license_id"]),
+                                      "machine_id": self.machine_id,
+                                      "started_at": now, "last_seen_at": now}
+                    self._write_state(existing_state)
+        self.license_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.license_path.with_suffix(".tmp")
+        envelope = {"payload": base64.b64encode(payload_bytes).decode("ascii"),
+                    "signature": base64.b64encode(signature).decode("ascii")}
+        temporary.write_text(json.dumps(envelope, separators=(",", ":")), encoding="utf-8")
+        os.replace(temporary, self.license_path)
+        return self.status()
+
     def _read_signed_license(self) -> dict[str, Any]:
         try:
-            envelope = json.loads(self.license_path.read_text(encoding="utf-8"))
-            payload_bytes = base64.b64decode(envelope["payload"], validate=True)
-            signature = base64.b64decode(envelope["signature"], validate=True)
+            source = self.license_path if self.license_path.is_file() else self.bundled_license_path
+            payload_bytes, signature = decode_license(source.read_text(encoding="utf-8"))
             public_key = serialization.load_pem_public_key(self.public_key_path.read_bytes())
             if not isinstance(public_key, Ed25519PublicKey):
                 raise LicenseError("the installed verification key is not Ed25519")
@@ -156,7 +240,7 @@ class LicenseManager:
         except InvalidSignature as exc:
             raise LicenseError("the license signature is invalid") from exc
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise LicenseError(f"could not read TransCore.license ({exc})") from exc
+            raise LicenseError(f"could not read TransCore license ({exc})") from exc
         if payload.get("product") != PRODUCT or not payload.get("license_id"):
             raise LicenseError("the license is for another product or is incomplete")
         return payload

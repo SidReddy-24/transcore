@@ -10,7 +10,6 @@ TransCore Windows desktop app
    The launcher clears Windows' download block from bundled runtime files. The
    included demo license starts its 7-day timer on first launch and is tied to
    this Windows installation. The remaining demo time and PC ID appear in the app.
-   Keep the original TransCore.license file beside TransCore.exe; do not delete it.
    The dashboard opens as a native desktop window, not in an external browser.
    Startup errors are logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
    Keep the app open while channels run.
@@ -36,6 +35,11 @@ Input program discovery requires an accessible, unencrypted MPEG transport
 stream that exposes its services/program table. If no programs appear, check
 multicast routing, interface selection, firewall settings, and input URL.
 
+TransCore converts selected audio to stereo 48 kHz MP2 for MPEG-2 output.
+If FFmpeg logs repeated corrupt MPEG-TS/PES packets while audio breaks up, the
+input feed or LAN is losing/corrupting packets; the encoder cannot reconstruct
+missing source audio. Verify the incoming stream and multicast network path.
+
 
 Demo and paid licensing
 -----------------------
@@ -43,7 +47,9 @@ The demo works for 7 days from first launch. TransCore stores its activation
 record in the Windows user profile and registry, protected with Windows DPAPI,
 so restarting the app does not restart the trial. The computer clock must not
 be moved backwards. After expiry, encoding controls are disabled and running
-channels are stopped. To activate a purchase, obtain a paid TransCore.license
-file from the vendor, replace the demo file beside TransCore.exe, and restart.
-Paid licenses are bound to the PC ID shown in the app. For a machine change,
-request a reissued license.
+channels are stopped; the app stays open so you can activate a purchase. Ask the
+vendor for a signed activation key, paste it in the **Activate TransCore**
+section of the dashboard, and click **Activate**. No restart or license-file
+replacement is needed. For a primary/standby pair, activate both servers with
+the same key. It is bound to the PC IDs shown in TransCore. Licensing steps for
+the vendor are documented in LICENSING.md.

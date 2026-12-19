@@ -103,7 +103,7 @@ channels:
 
     def test_udp_urls_are_normalized_and_receive_options_added(self):
         self.assertEqual(_prepare_input("UDP:///239.1.1.1:5000"),
-                         "udp://239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1")
+                         "udp://239.1.1.1:5000?fifo_size=32768&overrun_nonfatal=1&reuse=1")
         self.assertEqual(_prepare_output("UDP://239.1.1.2:6000"),
                          "udp://239.1.1.2:6000?pkt_size=1316")
         self.assertEqual(_prepare_output("UDP://@239.1.1.2:6000"),
@@ -112,7 +112,7 @@ channels:
     def test_selected_interface_is_added_to_input_and_output(self):
         self.assertEqual(
             _prepare_input("udp://@239.1.1.1:5000", "192.168.10.20"),
-            "udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20")
+            "udp://@239.1.1.1:5000?fifo_size=32768&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20")
         self.assertEqual(
             _prepare_output("udp://239.1.1.2:6000?ttl=8", "192.168.10.20"),
             "udp://239.1.1.2:6000?ttl=8&pkt_size=1316&localaddr=192.168.10.20")
@@ -129,8 +129,10 @@ channels:
         self.assertIn("0:p:102:v:0", sports)
         self.assertIn("0:p:102:a:0", sports)
         self.assertIn("title=Sports:program_num=202:st=0:st=1", sports)
-        self.assertIn("aresample=async=1000", news)
-        self.assertIn("udp://@239.1.1.1:5000?fifo_size=5000000&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", news)
+        self.assertIn("aresample=async=1000:first_pts=0", news)
+        self.assertIn("-err_detect ignore_err", " ".join(news))
+        self.assertIn("-c:a:0 mp2", " ".join(news))
+        self.assertIn("udp://@239.1.1.1:5000?fifo_size=32768&overrun_nonfatal=1&reuse=1&localaddr=192.168.10.20", news)
         self.assertIn("udp://239.1.1.2:6000?pkt_size=1316&localaddr=192.168.20.30", news)
         self.assertEqual(news, build_spts_command(cfg.channels[0], "ffmpeg.exe"))
 

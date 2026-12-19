@@ -83,6 +83,9 @@
             color: var(--fault); font-weight: 600; }
   #licenseBanner.demo { background: var(--warn-bg); color: var(--warn); }
   #licenseBanner.paid { background: var(--ok-bg); color: var(--ok); }
+  #licenseBanner textarea { display:block; width:min(780px,95%); min-height:76px; margin:10px 0; padding:9px; font:13px ui-monospace,monospace; }
+  #licenseBanner .license-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #licenseMessage { margin:7px 0; color:var(--fault); }
   .actions button.del { color: var(--fault); }
   .inline { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .program-box { max-height:48vh; overflow:auto; border:1px solid var(--rule); border-radius:5px; }
@@ -179,8 +182,10 @@ const fmtUp = s => {
 };
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-async function call(url, method = 'GET') {
-  const res = await fetch(url, { method, headers: token ? { 'X-Token': token } : {} });
+async function call(url, method = 'GET', body = undefined) {
+  const headers = token ? { 'X-Token': token } : {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 401) {
     token = prompt('Enter the control token for this server:') || '';
     sessionStorage.setItem('tc_token', token);
@@ -216,8 +221,8 @@ function renderRows(chs) {
       <td class="err">${esc(c.last_error)}</td>
       <td><div class="actions">
         <button data-act="edit" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Edit</button>
-        <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}" ${licenseState && !licenseState.valid && c.state === 'stopped' ? 'disabled' : ''}>${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
-        <button data-act="restart" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Restart</button>
+        <button data-act="${c.state === 'stopped' ? 'start' : 'stop'}" ${licenseState && (!licenseState.valid || licenseState.over_channel_limit) && c.state === 'stopped' ? 'disabled' : ''}>${c.state === 'stopped' ? 'Start' : 'Stop'}</button>
+        <button data-act="restart" ${licenseState && (!licenseState.valid || licenseState.over_channel_limit) ? 'disabled' : ''}>Restart</button>
         <button data-act="delete" class="del" ${licenseState && !licenseState.valid ? 'disabled' : ''}>Delete</button></div></td></tr>`;
     const log = open.has(c.id) ? `<tr class="log"><td colspan="10"><pre id="log-${esc(c.id)}">Loading log…</pre></td></tr>` : '';
     return main + log;
@@ -257,18 +262,52 @@ async function refreshLicense() {
     licenseState = await call('/api/license');
     if (!licenseState) return;
     const el = $('#licenseBanner');
+    if (licenseState.type === 'development') {
+      el.hidden = true;
+      $('#addBtn').disabled = false; $('#startAll').disabled = false;
+      return;
+    }
     el.hidden = false;
     el.className = licenseState.valid ? licenseState.type : '';
-    if (licenseState.type === 'demo' && licenseState.valid) {
-      el.textContent = `Demo license: ${fmtUp(licenseState.remaining_seconds)} remaining (7 days from first launch). PC ID: ${licenseState.machine_id}. Replace TransCore.license with your paid license file and restart to activate.`;
-    } else if (licenseState.type === 'paid' && licenseState.valid) {
-      el.textContent = `Paid license active${licenseState.expires_at ? ` until ${new Date(licenseState.expires_at * 1000).toLocaleString()}` : ''}. PC ID: ${licenseState.machine_id}.`;
-    } else if (licenseState.valid) {
-      el.hidden = true;
-    } else {
-      el.textContent = `${licenseState.message || 'TransCore license expired.'} Channel processing is disabled. PC ID: ${licenseState.machine_id}.`;
-      $('#addBtn').disabled = true; $('#startAll').disabled = true;
+    const validMessage = licenseState.over_channel_limit
+      ? `This setup has ${licenseState.configured_channels} programs; the license allows ${licenseState.max_channels}. Delete programs to continue.`
+      : licenseState.type === 'demo'
+      ? `Demo: ${fmtUp(licenseState.remaining_seconds)} remain in the trial.`
+      : licenseState.type === 'paid'
+        ? `Paid license active${licenseState.expires_at ? ` until ${new Date(licenseState.expires_at * 1000).toLocaleDateString()}` : ' (perpetual)'}. Up to ${licenseState.max_channels || 50} programs.`
+        : licenseState.valid ? 'TransCore is ready.' : 'Activation required. Processing is disabled.';
+    if (!el.dataset.activationUi) {
+      el.innerHTML = `<strong id="licenseSummary"></strong> <span>PC ID: <code>${esc(licenseState.machine_id)}</code></span>` +
+        `<details><summary id="activationSummary"></summary>` +
+        `<p>After purchase, paste the activation key provided by TransCore. For primary/standby, activate both PCs using the same issued key.</p>` +
+        `<textarea id="activationKey" spellcheck="false" placeholder="Paste TransCore activation key (TC1.…)"></textarea>` +
+        `<div class="license-actions"><button id="activateBtn" class="primary">Activate</button><span id="licenseMessage" role="alert"></span></div></details>`;
+      el.dataset.activationUi = 'ready';
+      $('#activateBtn').onclick = async () => {
+        const button = $('#activateBtn');
+        button.disabled = true;
+        $('#licenseMessage').textContent = 'Checking activation key…';
+        try {
+          const result = await call('/api/license/activate', 'POST', {activation_key: $('#activationKey').value});
+          if (result && result.valid) {
+            $('#activationKey').value = '';
+            $('#licenseMessage').textContent = 'Activation successful.';
+            await refreshLicense();
+            refresh();
+          } else {
+            $('#licenseMessage').textContent = result?.error || 'Activation failed. Check the key and PC ID.';
+          }
+        } catch (e) {
+          $('#licenseMessage').textContent = 'Could not contact the local TransCore service.';
+        } finally {
+          if ($('#activateBtn')) $('#activateBtn').disabled = false;
+        }
+      };
     }
+    $('#licenseSummary').textContent = validMessage;
+    $('#activationSummary').textContent = licenseState.valid ? 'Enter paid activation key' : 'Activate TransCore';
+    $('#addBtn').disabled = !licenseState.valid || licenseState.over_channel_limit;
+    $('#startAll').disabled = !licenseState.valid || licenseState.over_channel_limit;
   } catch (e) {}
 }
 
