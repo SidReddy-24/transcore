@@ -1,5 +1,5 @@
-# Builds the license-enforced Windows customer package.
-name: Build Windows exe
+# Builds both the licensed client package and the internal unlicensed build in one Actions run.
+name: Build TransCore Windows packages
 on:
   workflow_dispatch:
   push:
@@ -16,32 +16,53 @@ jobs:
         run: pip install -r requirements.txt pythonnet==3.0.5 pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build customer exe (activation required)
+      - name: Build licensed customer exe
         run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/licensed --workpath build/licensed --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
+      - name: Build unlicensed development exe
+        run: pyinstaller --noconfirm --name TransCore --onedir --windowed --distpath dist/dev --workpath build/dev --runtime-hook build_hooks/unlicensed_mode.py --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all psutil --collect-all cryptography --hidden-import clr --hidden-import webview.platforms.edgechromium --add-data "transcore/static;transcore/static" --add-data "transcore/license_public_key.pem;transcore" run_transcore.py
       - name: Download FFmpeg
         shell: pwsh
         run: |
           ./download_ffmpeg.ps1 -Destination "dist/ffmpeg"
           Copy-Item -Recurse dist/ffmpeg dist/licensed/TransCore/ffmpeg
-      - name: Add app data
+          Copy-Item -Recurse dist/ffmpeg dist/dev/TransCore/ffmpeg
+      - name: Add package files
         shell: pwsh
         run: |
           $licensed = "dist/licensed/TransCore"
           Copy-Item channels.yaml, manual.pdf $licensed
           Copy-Item README_WINDOWS_EXE.txt "$licensed/README.txt"
-          if (Get-ChildItem $licensed -Recurse -Filter *.bat) { throw 'Customer package must not contain batch launchers.' }
+          if (Get-ChildItem $licensed -Recurse -Filter *.bat) { throw 'Licensed package must not contain batch launchers.' }
+
+          $development = "dist/dev/TransCore"
+          Copy-Item channels.yaml, manual.pdf $development
+          Copy-Item README_WINDOWS_UNLICENSED.txt "$development/README.txt"
+          if (Get-ChildItem $development -Recurse -Filter *.bat) { throw 'Development package must not contain batch launchers.' }
       - name: Add WebView2 installer
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile WebView2Setup.exe
           Copy-Item WebView2Setup.exe dist/licensed/TransCore/
-      - name: Test licensed desktop package and client workflow
+          Copy-Item WebView2Setup.exe dist/dev/TransCore/
+      - name: Test licensed desktop package
         shell: pwsh
         run: |
           $smoke = Join-Path $env:ProgramFiles "TransCoreSmoke"
           Copy-Item -Recurse "dist/licensed/TransCore" $smoke
           ./tests/windows_smoke.ps1 -AppDirectory $smoke
+      - name: Test unlicensed development desktop package
+        shell: pwsh
+        run: ./tests/windows_smoke.ps1 -AppDirectory "dist/dev/TransCore" -DevelopmentBuild
+      - name: Create two clearly named ZIP packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/releases -Force | Out-Null
+          Compress-Archive -Path "dist/licensed/TransCore/*" -DestinationPath "dist/releases/TransCore-windows-licensed.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "dist/dev/TransCore/*" -DestinationPath "dist/releases/TransCore-windows-dev-unlicensed.zip" -CompressionLevel Optimal
       - uses: actions/upload-artifact@v4
         with:
-          name: TransCore-windows-licensed
-          path: dist/licensed/TransCore
+          name: TransCore-Windows-Builds
+          path: |
+            dist/releases/TransCore-windows-licensed.zip
+            dist/releases/TransCore-windows-dev-unlicensed.zip
+          if-no-files-found: error

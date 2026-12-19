@@ -6,8 +6,9 @@ transport streams (SPTS), one output per service.
 
 ## Windows application
 
-Download the Windows artifact from GitHub Actions and have the client's IT
-administrator copy the complete folder under `C:\Program Files\TransCore`.
+Download `TransCore-windows-licensed.zip` from the `TransCore-Windows-Builds`
+GitHub Actions artifact and have the client's IT administrator install the
+complete folder under `C:\Program Files\TransCore`.
 Install WebView2 Runtime once if needed, then launch `TransCore.exe`. The app
 opens in a native desktop window; Python is not needed on the client PC. The
 package has no generic demo key. Issue a PC-bound demo or paid key offline and
@@ -50,15 +51,16 @@ that channel capacity without a hardware benchmark.
 
 ## GitHub build
 
-Pushing to `main` builds the license-enforced customer package in GitHub
-Actions. The `TransCore-windows-licensed` artifact contains the executable,
-FFmpeg, ffprobe, configuration, manual, and WebView2 runtime bootstrapper. Do
-not distribute internal development builds with license enforcement disabled.
+Pushing to `main` builds both Windows packages in one GitHub Actions run. The
+single `TransCore-Windows-Builds` artifact contains separate licensed and
+unlicensed ZIP files, each with the executable, FFmpeg, ffprobe, configuration,
+manual, and WebView2 runtime bootstrapper. Do not distribute the internal
+development ZIP to clients.
 
-For internal testing, the separate `Build Windows development exe (unlicensed)`
-workflow publishes `TransCore-windows-dev-unlicensed`. It skips activation and
-is not for client delivery. The development build can run from an extracted
-folder; the licensed customer build requires installation under Program Files.
+The same Actions run also includes `TransCore-windows-dev-unlicensed.zip` for
+internal testing. It skips activation and must never be given to a client. The
+development build can run from an extracted folder; the licensed customer build
+requires installation under Program Files.
 
 ## Demo and paid licensing
 
