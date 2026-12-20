@@ -53,12 +53,47 @@ jobs:
       - name: Test unlicensed development desktop package
         shell: pwsh
         run: ./tests/windows_smoke.ps1 -AppDirectory "dist/dev/TransCore" -DevelopmentBuild
+      - name: Install Inno Setup compiler
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Build customer and development setup apps
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/installers -Force | Out-Null
+          $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe" -File | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw 'Inno Setup compiler was not found after installation.' }
+          & $iscc "installer\TransCoreClient.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Client installer build failed with exit code $LASTEXITCODE" }
+          & $iscc "installer\TransCoreDevelopment.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Development installer build failed with exit code $LASTEXITCODE" }
+      - name: Smoke test both setup apps
+        shell: pwsh
+        run: |
+          $clientSetup = "dist/installers/TransCore-Client-Setup.exe"
+          & $clientSetup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          if ($LASTEXITCODE -ne 0) { throw "Client setup install failed with exit code $LASTEXITCODE" }
+          $clientExe = Join-Path $env:ProgramFiles "TransCore\TransCore.exe"
+          if (-not (Test-Path $clientExe)) { throw "Client setup did not install TransCore to Program Files: $clientExe" }
+          & $clientExe --check
+          if ($LASTEXITCODE -ne 3) { throw "Installed client app should wait for activation (expected exit 3, got $LASTEXITCODE)" }
+
+          $developmentSetup = "dist/installers/TransCore-Development-Setup.exe"
+          & $developmentSetup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          if ($LASTEXITCODE -ne 0) { throw "Development setup install failed with exit code $LASTEXITCODE" }
+          $developmentExe = Join-Path $env:LOCALAPPDATA "Programs\TransCore Development\TransCore.exe"
+          if (-not (Test-Path $developmentExe)) { throw "Development setup did not install TransCore: $developmentExe" }
+          & $developmentExe --check
+          if ($LASTEXITCODE -ne 0) { throw "Installed development app should run without activation (got $LASTEXITCODE)" }
       - name: Create two clearly named ZIP packages
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist/releases -Force | Out-Null
-          Compress-Archive -Path "dist/licensed/TransCore/*" -DestinationPath "dist/releases/TransCore-windows-licensed.zip" -CompressionLevel Optimal
-          Compress-Archive -Path "dist/dev/TransCore/*" -DestinationPath "dist/releases/TransCore-windows-dev-unlicensed.zip" -CompressionLevel Optimal
+          Copy-Item "dist/installers/TransCore-Client-Setup.exe" dist/releases/
+          Copy-Item "dist/installers/TransCore-Development-Setup.exe" dist/releases/
+          Copy-Item README_WINDOWS_EXE.txt dist/releases/README-Client.txt
+          Copy-Item README_WINDOWS_UNLICENSED.txt dist/releases/README-Development.txt
+          Compress-Archive -Path "dist/releases/TransCore-Client-Setup.exe", "dist/releases/README-Client.txt" -DestinationPath "dist/releases/TransCore-windows-licensed.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "dist/releases/TransCore-Development-Setup.exe", "dist/releases/README-Development.txt" -DestinationPath "dist/releases/TransCore-windows-dev-unlicensed.zip" -CompressionLevel Optimal
       - uses: actions/upload-artifact@v4
         with:
           name: TransCore-Windows-Builds

@@ -7,8 +7,8 @@ website, cloud database, or licensing server in this design.
 
 ```mermaid
 flowchart TD
-    A[IT installs complete TransCore folder under Program Files] --> B[Customer launches TransCore.exe]
-    B --> C[Activation screen displays this PC ID]
+    A[Customer runs Client Setup; IT approves] --> B[Setup installs under Program Files]
+    B --> C[Customer launches TransCore]
     C --> D[Customer sends PC ID to TransCore]
     D --> E[TransCore issues signed demo or paid key offline]
     E --> F[Customer pastes key into the app]
@@ -26,9 +26,10 @@ Python and Internet access are not needed to run or activate TransCore.
 
 ## Issuing a demo key
 
-The customer first installs TransCore under `C:\Program Files\TransCore` and
-sends you the PC ID shown by the locked app. From the repository root on your
-issuer computer:
+The customer runs `TransCore-Client-Setup.exe` from the licensed ZIP. IT
+approves the install under `C:\Program Files\TransCore`. TransCore opens to
+the locked activation screen and shows the PC ID. From the repository root on
+your issuer computer:
 
 ```powershell
 python -m pip install cryptography
@@ -85,8 +86,8 @@ system state, or inspect its code. Offline licensing also cannot provide
 remote revocation or tell you when a customer first activated.
 
 For the intended standard-user threat model, ask the customer's IT team to
-install the complete folder under `Program Files` with standard users unable
-to write there, and apply their normal restrictions to changing system time,
+run the client setup and keep the installed `Program Files` folder unwritable
+by standard users, and apply their normal restrictions to changing system time,
 MachineGuid, and application files. If a key or state fails verification,
 TransCore fails closed by disabling processing and showing an activation
 message. It never corrupts or deletes customer files as an anti-tamper action.

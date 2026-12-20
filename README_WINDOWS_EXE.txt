@@ -1,57 +1,26 @@
-TransCore Windows desktop app
-============================
+TransCore licensed customer setup
+=================================
 
-1. Ask IT to copy the complete TransCore folder under `C:\Program Files\TransCore`.
-   Running from Downloads/Desktop is blocked because those folders are writable
-   by standard users. If Windows offers an "Unblock" option
-   in the downloaded ZIP's Properties, select it before extracting.
-2. If the laptop does not already have Microsoft Edge WebView2 Runtime, run the
-   included `WebView2Setup.exe` installer. Internet access is required to download
-   the runtime. TransCore itself launches directly from `TransCore.exe`.
-3. Double-click `TransCore.exe`. Before activation, the dashboard displays the
-   PC ID. Send that ID to TransCore to receive a signed demo or paid activation key.
-   Paste the key under **Activate TransCore**. Demo expiry is fixed in the signed
-   key at issuance; reinstalling the app will not restart the demo.
-   The dashboard opens as a native desktop window, not in an external browser.
-   Startup errors are logged to `%LOCALAPPDATA%\TransCore\logs\startup.log`.
-   Keep the app open while channels run.
-4. Enter the input multicast/MPTS URL and the output multicast IP with its starting UDP port.
-   Select the Ethernet IPv4 address for **Input network interface** and
-   **Output network interface** independently. Choose the card connected to
-   each network, or leave either set to Automatic for Windows routing.
-5. Choose Find programs, select the services, set each output service ID,
-   SD/HD profile, CBR/VBR mode and bitrate, then add the selected programs.
-6. TransCore assigns one distinct UDP port to every selected service, starting
-   at the port entered above. The dashboard shows each service's full SPTS URL.
-   For example, base port 5000 assigns 5000, 5001, 5002, and so on, skipping
-   ports already used by TransCore.
-7. Edit a program from its dashboard row. Saving changes restarts only that
-   service's SPTS encoder briefly.
+1. Extract `TransCore-windows-licensed.zip`.
+2. Double-click `TransCore-Client-Setup.exe`. The installer requests IT/admin
+   permission and installs TransCore under `C:\Program Files\TransCore`.
+   It puts the app files in place, checks for Microsoft Edge WebView2 Runtime,
+   and installs the runtime if needed. No manual folder copy is required.
+3. Leave “Launch TransCore” selected at the end. The app opens to the activation
+   screen and displays this computer's PC ID. Send the ID to TransCore to get a
+   signed demo or paid key. Paste the key into the app to activate.
+4. Later, start TransCore from the Start menu shortcut. Its files remain in the
+   protected Program Files folder. Python is not required.
 
-Each output URL carries one MPEG transport stream program (SPTS). Receivers
-should join the multicast group and the service's assigned UDP port.
-FFmpeg and ffprobe are included in the folder. Python is not required.
-See ARCHITECTURE.md for the full media and application workflow.
+If your company blocks installation, ask IT to approve or run the setup.
+TransCore cannot be installed into Program Files by a standard user without
+that permission. Startup errors are logged to
+`%LOCALAPPDATA%\TransCore\logs\startup.log`.
 
-Input program discovery requires an accessible, unencrypted MPEG transport
-stream that exposes its services/program table. If no programs appear, check
-multicast routing, interface selection, firewall settings, and input URL.
+After activation, enter the input MPTS/multicast URL and the output multicast
+IP with its starting UDP port. Choose input and output network interfaces
+independently. Select services, set the output service IDs and encoding, then
+start them. TransCore assigns a distinct UDP port to each selected SPTS output.
 
-TransCore converts selected audio to stereo 48 kHz MP2 for MPEG-2 output.
-If FFmpeg logs repeated corrupt MPEG-TS/PES packets while audio breaks up, the
-input feed or LAN is losing/corrupting packets; the encoder cannot reconstruct
-missing source audio. Verify the incoming stream and multicast network path.
-
-
-Demo and paid licensing
------------------------
-Demo duration is set by the issuer when creating a PC-bound key. TransCore
-verifies the signature, PC ID, and fixed expiry locally; no Internet connection
-is needed. Deleting or reinstalling the application folder does not restart
-the signed expiry. After expiry, encoding controls are disabled and running
-channels are stopped; the app stays open so you can activate a purchase. Ask the
-vendor for a signed activation key, paste it in the **Activate TransCore**
-section of the dashboard, and click **Activate**. No restart or license-file
-replacement is needed. For a primary/standby pair, activate both servers with
-the same key. It is bound to the PC IDs shown in TransCore. Licensing steps for
-the vendor are documented in LICENSING.md.
+For audio or input errors, inspect the selected service logs and verify that
+the source transport stream and LAN path are not dropping/corrupting packets.

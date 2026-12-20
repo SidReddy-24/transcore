@@ -7,12 +7,12 @@ transport streams (SPTS), one output per service.
 ## Windows application
 
 Download `TransCore-windows-licensed.zip` from the `TransCore-Windows-Builds`
-GitHub Actions artifact and have the client's IT administrator install the
-complete folder under `C:\Program Files\TransCore`.
-Install WebView2 Runtime once if needed, then launch `TransCore.exe`. The app
-opens in a native desktop window; Python is not needed on the client PC. The
-package has no generic demo key. Issue a PC-bound demo or paid key offline and
-have the client paste it into the dashboard.
+GitHub Actions artifact, extract it, and run `TransCore-Client-Setup.exe`. The
+setup installs under `C:\Program Files\TransCore`, checks/installs WebView2,
+and launches TransCore. IT approval is needed to install for all users. The
+desktop app shows a PC ID before activation; issue a PC-bound demo or paid key
+offline and have the client paste it into the dashboard. Python is not needed
+on the client PC.
 
 ## Operator flow
 
@@ -58,9 +58,8 @@ manual, and WebView2 runtime bootstrapper. Do not distribute the internal
 development ZIP to clients.
 
 The same Actions run also includes `TransCore-windows-dev-unlicensed.zip` for
-internal testing. It skips activation and must never be given to a client. The
-development build can run from an extracted folder; the licensed customer build
-requires installation under Program Files.
+internal testing. Extract it and run `TransCore-Development-Setup.exe`. It
+installs per-user, skips activation and must never be given to a client.
 
 ## Demo and paid licensing
 
