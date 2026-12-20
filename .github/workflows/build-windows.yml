@@ -72,8 +72,8 @@ jobs:
           $clientSetup = "dist/installers/TransCore-Client-Setup.exe"
           & $clientSetup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
           if ($LASTEXITCODE -ne 0) { throw "Client setup install failed with exit code $LASTEXITCODE" }
-          $clientExe = Join-Path $env:ProgramFiles "TransCore\TransCore.exe"
-          if (-not (Test-Path $clientExe)) { throw "Client setup did not install TransCore to Program Files: $clientExe" }
+          $clientExe = Join-Path $env:LOCALAPPDATA "Programs\TransCore\TransCore.exe"
+          if (-not (Test-Path $clientExe)) { throw "Client setup did not install TransCore for this user: $clientExe" }
           & $clientExe --check
           if ($LASTEXITCODE -ne 3) { throw "Installed client app should wait for activation (expected exit 3, got $LASTEXITCODE)" }
 

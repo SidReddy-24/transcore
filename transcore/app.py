@@ -60,7 +60,7 @@ def allocate_spts_outputs(base_url: str, count: int,
 
 
 def _is_protected_install_location() -> bool:
-    """Require packaged Windows copies to run from an IT-protected directory."""
+    """Allow normal Windows installation paths, but block running from Downloads."""
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return True
     if not bool(getattr(sys, "TRANSCORE_LICENSE_REQUIRED", True)):
@@ -68,6 +68,9 @@ def _is_protected_install_location() -> bool:
     executable = os.path.normcase(os.path.realpath(sys.executable))
     roots = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
              os.environ.get("ProgramW6432")]
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        roots.append(str(Path(local_app_data) / "Programs" / "TransCore"))
     for root in filter(None, roots):
         root = os.path.normcase(os.path.realpath(root))
         try:
@@ -437,8 +440,8 @@ def create_app(config_path: str) -> tuple[Flask, Supervisor, HAManager]:
 
 def main(argv: list[str] | None = None) -> int:
     if not _is_protected_install_location():
-        message = ("For tamper resistance, TransCore must be installed by your IT administrator "
-                   "under C:\\Program Files. Do not run it from Downloads or Desktop.")
+        message = ("Please run TransCore-Client-Setup.exe first. It installs TransCore "
+                   "for your Windows user. Do not launch TransCore.exe from Downloads or Desktop.")
         if getattr(sys, "frozen", False):
             try:
                 import tkinter.messagebox

@@ -7,7 +7,7 @@ website, cloud database, or licensing server in this design.
 
 ```mermaid
 flowchart TD
-    A[Customer runs Client Setup; IT approves] --> B[Setup installs under Program Files]
+    A[Customer runs Client Setup] --> B[Setup installs for current Windows user]
     B --> C[Customer launches TransCore]
     C --> D[Customer sends PC ID to TransCore]
     D --> E[TransCore issues signed demo or paid key offline]
@@ -26,9 +26,9 @@ Python and Internet access are not needed to run or activate TransCore.
 
 ## Issuing a demo key
 
-The customer runs `TransCore-Client-Setup.exe` from the licensed ZIP. IT
-approves the install under `C:\Program Files\TransCore`. TransCore opens to
-the locked activation screen and shows the PC ID. From the repository root on
+The customer runs `TransCore-Client-Setup.exe` from the licensed ZIP. It
+installs under `%LOCALAPPDATA%\Programs\TransCore` without admin access and
+opens the locked activation screen with the PC ID. From the repository root on
 your issuer computer:
 
 ```powershell
@@ -80,14 +80,16 @@ This raises the effort needed to bypass licensing; it cannot make a local
 Windows program impossible to tamper with. The signed expiry cannot be edited
 to create a valid longer key, and reinstalling the application does not restart
 it. DPAPI-protected state in the Windows user profile and registry detects an
-ordinary clock rollback while that state remains available. A determined
-administrator or reverse engineer can still patch a local executable, restore
-system state, or inspect its code. Offline licensing also cannot provide
-remote revocation or tell you when a customer first activated.
+ordinary clock rollback while that state remains available. Because the
+no-admin installer places files inside the user's profile, that user can
+replace or patch local files. A determined reverse engineer can also inspect
+the executable or restore system state. Offline licensing cannot provide
+remote revocation or tell you when a customer first activated. The user-folder
+install favors easy setup over the stronger file protection of Program Files.
 
-For the intended standard-user threat model, ask the customer's IT team to
-run the client setup and keep the installed `Program Files` folder unwritable
-by standard users, and apply their normal restrictions to changing system time,
-MachineGuid, and application files. If a key or state fails verification,
-TransCore fails closed by disabling processing and showing an activation
-message. It never corrupts or deletes customer files as an anti-tamper action.
+If a key or state fails verification, TransCore fails closed by disabling
+processing and showing an activation message. Keep normal Windows restrictions
+on changing system time and MachineGuid. If stronger application-file
+protection is required, the customer's IT team can install a protected copy
+under Program Files. TransCore never corrupts or deletes customer files as an
+anti-tamper action.

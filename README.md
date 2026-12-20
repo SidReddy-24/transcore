@@ -8,11 +8,11 @@ transport streams (SPTS), one output per service.
 
 Download `TransCore-windows-licensed.zip` from the `TransCore-Windows-Builds`
 GitHub Actions artifact, extract it, and run `TransCore-Client-Setup.exe`. The
-setup installs under `C:\Program Files\TransCore`, checks/installs WebView2,
-and launches TransCore. IT approval is needed to install for all users. The
-desktop app shows a PC ID before activation; issue a PC-bound demo or paid key
-offline and have the client paste it into the dashboard. Python is not needed
-on the client PC.
+setup installs under `%LOCALAPPDATA%\Programs\TransCore`, checks/installs WebView2,
+and launches TransCore for the current Windows user without admin rights or IT
+help. The desktop app shows a PC ID before activation; issue a PC-bound demo or
+paid key offline and have the client paste it into the dashboard. Python is not
+needed on the client PC.
 
 ## Operator flow
 
