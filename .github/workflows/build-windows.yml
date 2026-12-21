@@ -70,20 +70,20 @@ jobs:
         shell: pwsh
         run: |
           $clientSetup = "dist/installers/TransCore-Client-Setup.exe"
-          & $clientSetup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-          if ($LASTEXITCODE -ne 0) { throw "Client setup install failed with exit code $LASTEXITCODE" }
+          $clientInstall = Start-Process -FilePath $clientSetup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" -Wait -PassThru
+          if ($clientInstall.ExitCode -ne 0) { throw "Client setup install failed with exit code $($clientInstall.ExitCode)" }
           $clientExe = Join-Path $env:LOCALAPPDATA "Programs\TransCore\TransCore.exe"
           if (-not (Test-Path $clientExe)) { throw "Client setup did not install TransCore for this user: $clientExe" }
-          & $clientExe --check
-          if ($LASTEXITCODE -ne 3) { throw "Installed client app should wait for activation (expected exit 3, got $LASTEXITCODE)" }
+          $clientCheck = Start-Process -FilePath $clientExe -ArgumentList "--check" -Wait -PassThru
+          if ($clientCheck.ExitCode -ne 3) { throw "Installed client app should wait for activation (expected exit 3, got $($clientCheck.ExitCode))" }
 
           $developmentSetup = "dist/installers/TransCore-Development-Setup.exe"
-          & $developmentSetup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-          if ($LASTEXITCODE -ne 0) { throw "Development setup install failed with exit code $LASTEXITCODE" }
+          $developmentInstall = Start-Process -FilePath $developmentSetup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" -Wait -PassThru
+          if ($developmentInstall.ExitCode -ne 0) { throw "Development setup install failed with exit code $($developmentInstall.ExitCode)" }
           $developmentExe = Join-Path $env:LOCALAPPDATA "Programs\TransCore Development\TransCore.exe"
           if (-not (Test-Path $developmentExe)) { throw "Development setup did not install TransCore: $developmentExe" }
-          & $developmentExe --check
-          if ($LASTEXITCODE -ne 0) { throw "Installed development app should run without activation (got $LASTEXITCODE)" }
+          $developmentCheck = Start-Process -FilePath $developmentExe -ArgumentList "--check" -Wait -PassThru
+          if ($developmentCheck.ExitCode -ne 0) { throw "Installed development app should run without activation (got $($developmentCheck.ExitCode))" }
       - name: Create two clearly named ZIP packages
         shell: pwsh
         run: |
